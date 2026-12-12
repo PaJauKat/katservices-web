@@ -76,6 +76,32 @@ export function isCountTask(t: CartEntry | PricedCartEntry): boolean {
   return isKillCountTask(t) || isStaminaTask(t) || isSpeedTask(t);
 }
 
+/**
+ * Tasks "Awakened" de los bosses DT2 (Vardorvis, Whisperer, Leviathan y Duke
+ * Sucellus). Son Kill Count de 1 kill, pero matar al boss despertado es un reto
+ * Grandmaster de un solo kill con precio FIJO (50M/50M/70M/50M en
+ * final_data.json). El pricing generico base_del_boss x kills las deja en
+ * ~2M, que es incorrecto, por eso se excluyen del pricing dinamico.
+ */
+const STATIC_PRICE_TASK_NAMES = new Set([
+  "Vardorvis Sleeper",
+  "Whispered",
+  "Leviathan Sleeper",
+  "Duke Sucellus Sleeper",
+]);
+
+export function isStaticPriceTask(
+  task: { text?: string | null; name?: string | null; description?: string | null }
+): boolean {
+  const name = task.text ?? task.name ?? "";
+  return STATIC_PRICE_TASK_NAMES.has(name) || /awakened/i.test(task.description ?? "");
+}
+
+/** Count task que realmente se cobra con base del boss x kills. */
+export function isDynamicCountTask(t: CartEntry | PricedCartEntry): boolean {
+  return isCountTask(t) && !isStaticPriceTask(t);
+}
+
 /** Etiqueta corta del tipo count para chips y metas. */
 export function countTaskLabel(t: { type?: string | null }): string {
   if (t.type === "Stamina") return "Stamina";
@@ -142,7 +168,7 @@ export function computeCartBreakdown(
 
   for (const group of groups) {
     const countTasks = group.tasks
-      .filter(isCountTask)
+      .filter(isDynamicCountTask)
       .sort((a, b) => (a.kills ?? 0) - (b.kills ?? 0));
 
     if (countTasks.length > 0) {
@@ -167,7 +193,7 @@ export function computeCartBreakdown(
     }
 
     for (const task of group.tasks) {
-      if (!isCountTask(task)) task.effGP = task.intPrice;
+      if (!isDynamicCountTask(task)) task.effGP = task.intPrice;
     }
     group.tasksTotalGP = group.tasks.reduce(
       (acc, t) => acc + t.effGP * t.qty,

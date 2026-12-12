@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useShop } from "@/components/ShopProvider";
 import { formatCurrency } from "@/lib/exchange";
-import { countTaskLabel, groupTotalGP, isCountTask, type PricedCartEntry } from "@/lib/pricing";
+import { countTaskLabel, groupTotalGP, isDynamicCountTask, type PricedCartEntry } from "@/lib/pricing";
 
 interface CartGroupsProps {
   detailed?: boolean;
@@ -20,13 +20,13 @@ export default function CartGroups({ detailed = false }: CartGroupsProps) {
   const { cartGroups, removeFromCart, updateQty, currency, liveRates, rsn } = useShop();
 
   const hasUnlookedKc = cartGroups.some((g) =>
-    g.tasks.some((t) => isCountTask(t) && g.baseGP > 0)
+    g.tasks.some((t) => isDynamicCountTask(t) && g.baseGP > 0)
   );
 
   const metaOf = (g: { isGear: boolean; baseGP: number }, e: PricedCartEntry): string | null => {
     if (e.coveredBy) return `included with ${e.coveredBy}`;
     if (g.isGear) return e.note ? e.note : null;
-    if (isCountTask(e)) {
+    if (isDynamicCountTask(e)) {
       const parts = [`${countTaskLabel(e)} · ${e.kills} kills`];
       if (e.type !== "Stamina" && e.type !== "Speed" && g.baseGP > 0 && rsn) {
         parts.push(`you have ${e.ownedKills ?? 0}`);

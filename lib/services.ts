@@ -1,6 +1,6 @@
 import finalDataRaw from "@/data/final_data.json";
 import type { ServiceGroup, ServiceItem } from "@/lib/types";
-import { countTaskPrice, getBossBaseGP } from "@/lib/pricing";
+import { countTaskPrice, getBossBaseGP, isStaticPriceTask } from "@/lib/pricing";
 
 /**
  * Catalogo central: data/final_data.json (datos completos de kat-data:
@@ -80,7 +80,7 @@ export const groups: ServiceGroup[] = [];
 
 export async function initCatalog(): Promise<void> {
   const items: ServiceItem[] = finalData.map((s) => {
-    const dynamicPrice = isCount(s) && getBossBaseGP(s.monster) > 0;
+    const dynamicPrice = isCount(s) && getBossBaseGP(s.monster) > 0 && !isStaticPriceTask(s);
     const intPrice = dynamicPrice ? countTaskFullPrice(s) : staticIntPrice(s);
     return {
       id: stableId(s.monster, s.name),

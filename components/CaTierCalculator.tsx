@@ -3,7 +3,7 @@
 import Image from "next/image";
 import { useEffect, useMemo, useState } from "react";
 import caDataRaw from "@/data/final_data.json";
-import { computeCartBreakdown, countTaskPrice, type KillCounts } from "@/lib/pricing";
+import { computeCartBreakdown, countTaskPrice, isStaticPriceTask, type KillCounts } from "@/lib/pricing";
 import type { CartEntry } from "@/lib/types";
 
 interface CAData {
@@ -164,9 +164,12 @@ export default function CaTierCalculator() {
   const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
   const [mode, setMode] = useState<"suggested" | "no-do">("suggested");
 
-  /** Precio dinamico (GP) si la task es count con base del boss, si no null. */
+  /** Precio dinamico (GP) si la task es count con base del boss, si no null.
+   *  Los bosses Awakened tienen precio fijo y no usan base x kills. */
   const dynamicOf = (ca: CAData): number | null =>
-    countTaskPrice(ca.monster, ca.type, ca.kills, killCounts[ca.monster]);
+    isStaticPriceTask(ca)
+      ? null
+      : countTaskPrice(ca.monster, ca.type, ca.kills, killCounts[ca.monster]);
 
   /** Precio de la fila en millones: dinamico si aplica, si no estatico. */
   const rowPriceOf = (ca: CAData): number | null => {
