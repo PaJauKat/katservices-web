@@ -7,22 +7,25 @@ export const maxDuration = 60;
 
 const DEFAULT_MODEL = "google/gemini-3.8-flash";
 
-const PROMPT = `You are a privacy redaction assistant for OSRS RuneLite screenshots. Identify every region that reveals the player's identity, account, chat, or character progress/stats. These regions will be covered with opaque black rectangles.
+const PROMPT = `You are a privacy redaction assistant for OSRS RuneLite screenshots. Find and box ONLY these three kinds of sensitive information:
 
-ALWAYS censor:
-- Player RSN / character name and account name anywhere: above the character, minimap, window title bar, chat, overlays or tooltips.
-- Any real name, email, Discord handle, account identifier or account/subscription info.
-- Chat box content: player names, public/clan/private chat, system messages mentioning players, XP or kill messages.
-- XP tracker overlays, XP drops or XP numbers, skill levels, boosted stats, combat level, total level, kill count numbers, boss/raid timers, points and score overlays.
-- The whole window title bar if it shows an account name or "RuneLite - <name>".
+1. Player names / RSNs inside the chat box: any username in public, clan, private or system chat messages (for example "Zorrita has achieved...", "Sebaspb: ...", "Rhaegnar: ...").
+2. Kill count messages or kill count numbers inside the chat box (for example "Your kill count is...", "You have killed ...", "Kills: ...", boss kill count chat messages).
+3. The total XP / total experience counter displayed next to the minimap (the aggregate total XP number or overlay near the minimap). This is NOT individual skill levels, not the minimap orbs, and not XP drops elsewhere.
 
-Do NOT censor: bosses, environment, scenery, the player character body/gear, inventory items, prayers/spells, normal gameplay action, or UI with no personal/stat information.
+Do NOT censor anything else. In particular, do NOT censor:
+- the window title bar, account panel, sidebar or plugin lists,
+- the minimap itself, compass, orbs or individual skill levels,
+- player names above characters or other in-game overlays unless they appear in chat,
+- boss/raid timers, points, score overlays or TFA/raid stats panels,
+- XP tracker overlays or XP drops elsewhere on screen,
+- inventory, prayers, combat action, environment or normal gameplay UI.
 
-When a sensitive element is a contiguous panel or label (window title bar, chat box, XP tracker, stats cluster), one box around that panel is fine. Otherwise use tight boxes around only the sensitive text/numbers. Leave a small margin so the entire text is covered.
+Use tight boxes around only the sensitive text/numbers. For a chat line, cover only the line or part containing the name or kill count (do not black out the whole chatbox unless every line needs it). Leave a small margin so the full text is hidden.
 
 Coordinates are on a 0-1000 scale relative to image width and height: x,y = top-left corner; w,h = width and height. Return ONLY a JSON object with this exact shape:
 {"boxes":[{"x":number,"y":number,"w":number,"h":number,"label":"short label"}]}
-If nothing sensitive is visible, return {"boxes":[]}.`;
+If none of the three kinds of information are visible, return {"boxes":[]}.`;
 
 interface RawBox {
   x?: unknown;
