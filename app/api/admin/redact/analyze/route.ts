@@ -7,11 +7,12 @@ export const maxDuration = 60;
 
 const DEFAULT_MODEL = "google/gemini-3.8-flash";
 
-const PROMPT = `You are a privacy redaction assistant for OSRS RuneLite screenshots. Find and box ONLY these three kinds of sensitive information:
+const PROMPT = `You are a privacy redaction assistant for OSRS RuneLite screenshots. Find and box ONLY these four kinds of sensitive information:
 
 1. Player names / RSNs inside the chat box: any username in public, clan, private or system chat messages (for example "Zorrita has achieved...", "Sebaspb: ...", "Rhaegnar: ...").
 2. Kill count messages or kill count numbers inside the chat box (for example "Your kill count is...", "You have killed ...", "Kills: ...", boss kill count chat messages).
 3. The total XP / total experience counter displayed next to the minimap (the aggregate total XP number or overlay near the minimap). This is NOT individual skill levels, not the minimap orbs, and not XP drops elsewhere.
+4. Any letters, words or tags inside square brackets "[]" in the chat box (for example "[RCH]", "[Clan]", "[CC]", "[PM]", "[Group]"). Box the bracketed token itself.
 
 Do NOT censor anything else. In particular, do NOT censor:
 - the window title bar, account panel, sidebar or plugin lists,
@@ -21,11 +22,11 @@ Do NOT censor anything else. In particular, do NOT censor:
 - XP tracker overlays or XP drops elsewhere on screen,
 - inventory, prayers, combat action, environment or normal gameplay UI.
 
-Use tight boxes around only the sensitive text/numbers. For a chat line, cover only the line or part containing the name or kill count (do not black out the whole chatbox unless every line needs it). Leave a small margin so the full text is hidden.
+Use tight boxes around only the sensitive text/numbers. For a chat line, cover only the line or part containing the name, kill count or bracketed tag (do not black out the whole chatbox unless every line needs it). Leave a small margin so the full text is hidden.
 
 Coordinates are on a 0-1000 scale relative to image width and height: x,y = top-left corner; w,h = width and height. Return ONLY a JSON object with this exact shape:
 {"boxes":[{"x":number,"y":number,"w":number,"h":number,"label":"short label"}]}
-If none of the three kinds of information are visible, return {"boxes":[]}.`;
+If none of these kinds of information are visible, return {"boxes":[]}.`;
 
 interface RawBox {
   x?: unknown;
