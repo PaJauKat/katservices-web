@@ -3,6 +3,7 @@ import Image from "next/image";
 import { groups, services, formatIntPrice, initCatalog } from "@/lib/services";
 import { gearItems, initGear, iconIsImage } from "@/lib/gear";
 import DiscordButton from "@/components/DiscordButton";
+import ReviewsShowcase from "@/components/ReviewsShowcase";
 import { STORE } from "@/lib/config";
 
 export const dynamic = "force-static";
@@ -214,6 +215,8 @@ export default async function HomePage() {
           </Link>
         </div>
       </section>
+
+      <ReviewsShowcase />
 
       <section className="section">
         <div className="section-header">

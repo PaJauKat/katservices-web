@@ -22,6 +22,9 @@ yarn-error.log*
 # local env files
 .env*.local
 
+# local fallback storage (orders, review tokens, uploaded photos)
+/.data/
+
 # typescript
 *.tsbuildinfo
 next-env.d.ts

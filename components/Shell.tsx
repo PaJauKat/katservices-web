@@ -39,6 +39,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
               &quot;Boosting excellence, one achievement at a time.&quot;
             </p>
             <div className="footer-links">
+              <Link href="/reviews">Reviews</Link>
               <Link href="/combat-achievements">Combat Achievements</Link>
               <Link href="/ca-tier-calculator">Calculadora CA</Link>
               <Link href="/#gear">Featured Gear</Link>

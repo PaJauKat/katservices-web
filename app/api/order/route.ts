@@ -3,12 +3,22 @@ import { CHECKOUT, STORE } from "@/lib/config";
 import { services, formatIntPrice, initCatalog } from "@/lib/services";
 import { computeCartBreakdown } from "@/lib/pricing";
 import type { CartEntry } from "@/lib/types";
+import type { OrderItemSnapshot, OrderRecord } from "@/lib/review-types";
+import { readOrder, saveOrder } from "@/lib/reviews";
 
 function genOrderId(): string {
   const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
   let out = "";
   for (let i = 0; i < 6; i++) out += chars[Math.floor(Math.random() * chars.length)];
   return `KAT-${out}`;
+}
+
+async function genUniqueOrderId(): Promise<string> {
+  for (let attempt = 0; attempt < 8; attempt++) {
+    const id = genOrderId();
+    if (!(await readOrder(id))) return id;
+  }
+  return genOrderId();
 }
 
 interface OrderBody {
@@ -40,9 +50,10 @@ export async function POST(req: Request) {
 
     const breakdown = computeCartBreakdown(items);
     const totalGP = breakdown.totalGP;
-    const orderId = genOrderId();
+    const orderId = await genUniqueOrderId();
 
     const lines: string[] = [];
+    const snapshotItems: OrderItemSnapshot[] = [];
     for (const group of breakdown.groups) {
       if (group.isGear) {
         for (const it of group.tasks) {
@@ -51,6 +62,12 @@ export async function POST(req: Request) {
           lines.push(
             `- ${it.text}${meta} x${it.qty} — **${formatIntPrice(it.effGP)} GP**`
           );
+          snapshotItems.push({
+            name: it.text,
+            meta: metaParts || null,
+            qty: it.qty,
+            lineGP: it.effGP * it.qty,
+          });
         }
         continue;
       }
@@ -58,6 +75,14 @@ export async function POST(req: Request) {
         lines.push(
           `**Kill Base - ${group.key}:** ${group.baseGP > 0 ? formatIntPrice(group.baseGP) : "0"} GP`
         );
+        if (group.baseGP > 0) {
+          snapshotItems.push({
+            name: `Kill base - ${group.key}`,
+            meta: null,
+            qty: 1,
+            lineGP: group.baseGP,
+          });
+        }
       }
       for (const it of group.tasks) {
         const metaParts = [it.content, it.note].filter(Boolean).join(" / ");
@@ -70,6 +95,12 @@ export async function POST(req: Request) {
         }
         if (it.coveredBy) meta += ` [incl. with ${it.coveredBy}]`;
         lines.push(`+ ${it.text}${meta} x${it.qty} — **${formatIntPrice(it.effGP)} GP**`);
+        snapshotItems.push({
+          name: it.text,
+          meta: metaParts || null,
+          qty: it.qty,
+          lineGP: it.effGP * it.qty,
+        });
       }
     }
 
@@ -115,8 +146,29 @@ export async function POST(req: Request) {
       );
     }
 
+    const order: OrderRecord = {
+      id: orderId,
+      createdAt: new Date().toISOString(),
+      discord,
+      currency,
+      items: snapshotItems,
+      totalGP,
+      status: "pending",
+      images: [],
+      review: null,
+    };
+
+    try {
+      await saveOrder(order);
+    } catch (err) {
+      // El pedido ya llego a Discord: no hacemos fallar el checkout, pero
+      // registramos el error para poder revisarlo en los logs.
+      console.error("Failed to persist order", orderId, err);
+    }
+
     return NextResponse.json({ ok: true, orderId });
-  } catch {
+  } catch (err) {
+    console.error("Order processing failed", err);
     return NextResponse.json(
       { ok: false, error: "Could not process the order. Please try again or message us on Discord." },
       { status: 500 }
