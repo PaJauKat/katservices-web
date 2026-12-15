@@ -5,23 +5,48 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Stars from "@/components/Stars";
+import ImageRedactor from "@/components/ImageRedactor";
 import {
   formatGP,
   type OrderRecord,
   type ReviewStatus,
 } from "@/lib/review-types";
 
+const MONTHS_ES = [
+  "ene",
+  "feb",
+  "mar",
+  "abr",
+  "may",
+  "jun",
+  "jul",
+  "ago",
+  "sep",
+  "oct",
+  "nov",
+  "dic",
+];
+
 function formatDate(iso: string): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return "—";
-  return date.toLocaleString("es-CL", {
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-    timeZone: "America/Santiago",
-  });
+  try {
+    const parts = new Intl.DateTimeFormat("en-CA", {
+      timeZone: "America/Santiago",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      hourCycle: "h23",
+    }).formatToParts(date);
+    const part = (type: string) =>
+      parts.find((p) => p.type === type)?.value ?? "";
+    const month = Number(part("month"));
+    return `${part("day")} ${MONTHS_ES[month - 1] ?? ""} ${part("year")}, ${part("hour")}:${part("minute")}`;
+  } catch {
+    return date.toISOString().slice(0, 16).replace("T", " ");
+  }
 }
 
 function buildThanksMessage(orderId: string, link: string): string {
@@ -30,51 +55,6 @@ function buildThanksMessage(orderId: string, link: string): string {
     `Your order ${orderId} is complete. We'd love to hear your feedback:`,
     link,
   ].join("\n");
-}
-
-function canvasToBlob(
-  canvas: HTMLCanvasElement,
-  quality: number
-): Promise<Blob | null> {
-  return new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", quality));
-}
-
-async function compressImage(file: File): Promise<Blob> {
-  if (file.type === "image/gif" && file.size <= 3.5 * 1024 * 1024) {
-    return file;
-  }
-  const url = URL.createObjectURL(file);
-  try {
-    const image = await new Promise<HTMLImageElement>((resolve, reject) => {
-      const img = new Image();
-      img.onload = () => resolve(img);
-      img.onerror = () => reject(new Error("No se pudo leer la imagen."));
-      img.src = url;
-    });
-    const maxDim = 1600;
-    const scale = Math.min(
-      1,
-      maxDim / Math.max(image.naturalWidth || 1, image.naturalHeight || 1)
-    );
-    const width = Math.max(1, Math.round(image.naturalWidth * scale));
-    const height = Math.max(1, Math.round(image.naturalHeight * scale));
-    const canvas = document.createElement("canvas");
-    canvas.width = width;
-    canvas.height = height;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) throw new Error("No se pudo procesar la imagen.");
-    ctx.fillStyle = "#0b0d12";
-    ctx.fillRect(0, 0, width, height);
-    ctx.drawImage(image, 0, 0, width, height);
-
-    for (const quality of [0.85, 0.7, 0.55]) {
-      const blob = await canvasToBlob(canvas, quality);
-      if (blob && blob.size <= 3.5 * 1024 * 1024) return blob;
-    }
-    throw new Error("La imagen sigue siendo demasiado grande tras comprimirla.");
-  } finally {
-    URL.revokeObjectURL(url);
-  }
 }
 
 interface OrderCardProps {
@@ -254,8 +234,9 @@ function OrderCard({
               Fotos del servicio ({order.images.length}/6)
             </div>
             <p className="admin-help" style={{ marginBottom: 10 }}>
-              Se mostrarán en la página de agradecimiento del cliente. Las
-              imágenes se comprimen automáticamente al subirlas.
+              Se mostrarán en la página de agradecimiento del cliente. Cada foto
+              se abre en un editor para censurar datos personales antes de
+              subirla; se comprime y se limpian sus metadatos automáticamente.
             </p>
             <div className="admin-thumbs">
               {order.images.map((img) => (
@@ -376,6 +357,12 @@ export default function AdminDashboard({
   const [busy, setBusy] = useState<string | null>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [copied, setCopied] = useState("");
+  const [redactQueue, setRedactQueue] = useState<{
+    orderId: string;
+    files: File[];
+    total: number;
+  } | null>(null);
+  const [uploadingRedacted, setUploadingRedacted] = useState(false);
 
   useEffect(() => {
     setOrigin(window.location.origin);
@@ -429,11 +416,7 @@ export default function AdminDashboard({
     }
   };
 
-  const uploadImages = async (
-    orderId: string,
-    files: File[],
-    existingCount: number
-  ) => {
+  const openRedactor = (orderId: string, files: File[], existingCount: number) => {
     if (files.length === 0) return;
     const remaining = Math.max(0, 6 - existingCount);
     if (remaining === 0) {
@@ -441,40 +424,51 @@ export default function AdminDashboard({
       return;
     }
     const selected = files.slice(0, remaining);
-    setBusy(`upload:${orderId}`);
+    if (selected.some((f) => !f.type.startsWith("image/"))) {
+      setError(orderId, "Solo se permiten archivos de imagen.");
+      return;
+    }
     clearError(orderId);
-    let uploaded = 0;
+    setRedactQueue({ orderId, files: selected, total: selected.length });
+  };
+
+  const cancelRedactor = () => {
+    if (uploadingRedacted) return;
+    setRedactQueue(null);
+  };
+
+  const uploadRedacted = async (blob: Blob, fileName: string) => {
+    if (!redactQueue) return;
+    const { orderId, files, total } = redactQueue;
+    setUploadingRedacted(true);
+    clearError(orderId);
     try {
-      for (const file of selected) {
-        if (!file.type.startsWith("image/")) {
-          throw new Error("Solo se permiten archivos de imagen.");
-        }
-        const blob = await compressImage(file);
-        const form = new FormData();
-        const name = file.name.replace(/\.[^.]+$/, "") || "foto";
-        form.append("file", blob, `${name}.jpg`);
-        const res = await fetch(`/api/admin/orders/${orderId}/images`, {
-          method: "POST",
-          body: form,
-        });
-        const data = (await res.json().catch(() => ({}))) as {
-          ok?: boolean;
-          error?: string;
-        };
-        if (!res.ok || !data.ok) {
-          throw new Error(data.error ?? "No se pudo subir la imagen.");
-        }
-        uploaded += 1;
+      const form = new FormData();
+      form.append("file", blob, fileName);
+      const res = await fetch(`/api/admin/orders/${orderId}/images`, {
+        method: "POST",
+        body: form,
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        error?: string;
+      };
+      if (!res.ok || !data.ok) {
+        throw new Error(data.error ?? "No se pudo subir la imagen.");
+      }
+      const remaining = files.slice(1);
+      if (remaining.length > 0) {
+        setRedactQueue({ orderId, files: remaining, total });
+      } else {
+        setRedactQueue(null);
       }
       router.refresh();
     } catch (err) {
-      if (uploaded > 0) router.refresh();
-      setError(
-        orderId,
-        err instanceof Error ? err.message : "Error al subir la imagen."
-      );
+      throw err instanceof Error
+        ? err
+        : new Error("No se pudo subir la imagen.");
     } finally {
-      setBusy(null);
+      setUploadingRedacted(false);
     }
   };
 
@@ -647,13 +641,24 @@ export default function AdminDashboard({
               error={errors[order.id]}
               copied={copied}
               onComplete={markCompleted}
-              onUpload={uploadImages}
+              onUpload={openRedactor}
               onDeleteImage={deleteImage}
               onReviewStatus={updateReviewStatus}
               onCopy={copyText}
             />
           ))}
         </div>
+      )}
+
+      {redactQueue && redactQueue.files[0] && (
+        <ImageRedactor
+          key={`${redactQueue.orderId}-${redactQueue.files.length}-${redactQueue.files[0].name}-${redactQueue.files[0].lastModified}`}
+          file={redactQueue.files[0]}
+          currentIndex={redactQueue.total - redactQueue.files.length}
+          totalCount={redactQueue.total}
+          onCancel={cancelRedactor}
+          onConfirm={uploadRedacted}
+        />
       )}
     </div>
   );
