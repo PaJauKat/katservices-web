@@ -4,6 +4,7 @@ import Image from "next/image";
 import { useEffect, useMemo, useState } from "react";
 import caDataRaw from "@/data/final_data.json";
 import { computeCartBreakdown, countTaskPrice, isStaticPriceTask, type KillCounts } from "@/lib/pricing";
+import { isTeamTask, type CaRequirements } from "@/lib/ca";
 import type { CartEntry } from "@/lib/types";
 
 interface CAData {
@@ -19,9 +20,8 @@ interface CAData {
   price: number | null;
   kills?: number | null;
   also_completes?: string[] | null;
-  requirements?: {
+  requirements?: CaRequirements & {
     skills?: Array<{ skill: string; level: number }>;
-    team_members?: { min?: number; max?: number; exact?: number };
   };
 }
 
@@ -32,17 +32,7 @@ interface WikiData {
 
 const caData = caDataRaw as CAData[];
 
-function isTeamTask(ca: CAData): boolean {
-  const tm = ca.requirements?.team_members;
-  if (!tm) return false;
-  return (
-    (typeof tm.min === "number" && tm.min > 1) ||
-    (typeof tm.max === "number" && tm.max > 1) ||
-    (typeof tm.exact === "number" && tm.exact > 1)
-  );
-}
-
-const teamTasks = caData.filter(isTeamTask);
+const teamTasks = caData.filter((ca) => isTeamTask(ca.requirements));
 const teamTaskIds = new Set(teamTasks.map((t) => t.wiki_ca_id));
 
 const TiersCA: Record<string, number> = Object.freeze({

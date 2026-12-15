@@ -1,6 +1,7 @@
 import finalDataRaw from "@/data/final_data.json";
 import type { ServiceGroup, ServiceItem } from "@/lib/types";
 import { countTaskPrice, getBossBaseGP, isStaticPriceTask } from "@/lib/pricing";
+import { isTeamTask, type CaRequirements } from "@/lib/ca";
 
 /**
  * Catalogo central: data/final_data.json (datos completos de kat-data:
@@ -20,6 +21,7 @@ interface RawService {
   kills?: number | null;
   wiki_ca_id?: number | null;
   also_completes?: string[] | null;
+  requirements?: CaRequirements | null;
 }
 
 const finalData = finalDataRaw as RawService[];
@@ -79,7 +81,9 @@ export const services: ServiceItem[] = [];
 export const groups: ServiceGroup[] = [];
 
 export async function initCatalog(): Promise<void> {
-  const items: ServiceItem[] = finalData.map((s) => {
+  // Las tasks grupales (requirements.team_members) no se ofrecen en la tienda:
+  // se excluyen del catalogo al igual que en el calculador de CA.
+  const items: ServiceItem[] = finalData.filter((s) => !isTeamTask(s.requirements)).map((s) => {
     const dynamicPrice = isCount(s) && getBossBaseGP(s.monster) > 0 && !isStaticPriceTask(s);
     const intPrice = dynamicPrice ? countTaskFullPrice(s) : staticIntPrice(s);
     return {
