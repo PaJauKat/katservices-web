@@ -235,8 +235,9 @@ function OrderCard({
             </div>
             <p className="admin-help" style={{ marginBottom: 10 }}>
               Se mostrarán en la página de agradecimiento del cliente. Cada foto
-              se abre en un editor para censurar datos personales antes de
-              subirla; se comprime y se limpian sus metadatos automáticamente.
+              se analiza con IA y se abre en un editor para que revises y
+              ajustes la censura antes de subirla; se comprime y se limpian sus
+              metadatos automáticamente.
             </p>
             <div className="admin-thumbs">
               {order.images.map((img) => (

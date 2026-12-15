@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 type CensorMode = "black" | "pixel";
 
@@ -23,21 +23,7 @@ interface ImageRedactorProps {
 
 const PREVIEW_MAX = 1100;
 const EXPORT_MAX = 1600;
-
-/**
- * Zonas tipicas de un screenshot de RuneLite donde aparece informacion
- * personal o del personaje: barra de titulo (RSN), overlays superiores
- * (XP tracker / kill count), minimapa con orbes y niveles, chat y panel
- * lateral (cuenta/correo, skills, XP). Es una base editable: el admin
- * puede anadir mas zonas.
- */
-const RUNELITE_PRESET: Region[] = [
-  { x: 0, y: 0, w: 1, h: 0.035, mode: "black" },
-  { x: 0, y: 0.035, w: 0.3, h: 0.365, mode: "black" },
-  { x: 0.54, y: 0, w: 0.245, h: 0.4, mode: "black" },
-  { x: 0, y: 0.68, w: 0.58, h: 0.32, mode: "black" },
-  { x: 0.775, y: 0, w: 0.225, h: 1, mode: "black" },
-];
+const ANALYSIS_MAX = 1200;
 
 function normalizeRect(x1: number, y1: number, x2: number, y2: number) {
   return {
@@ -94,13 +80,25 @@ export default function ImageRedactor({
 }: ImageRedactorProps) {
   const [img, setImg] = useState<HTMLImageElement | null>(null);
   const [loadError, setLoadError] = useState("");
+  /** Zonas dibujadas manualmente por el admin. */
   const [regions, setRegions] = useState<Region[]>([]);
+  /** Zonas propuestas por el modelo de vision (re-analizar las reemplaza). */
+  const [aiRegions, setAiRegions] = useState<Region[]>([]);
+  const [aiStatus, setAiStatus] = useState<
+    "idle" | "analyzing" | "done" | "error"
+  >("idle");
+  const [aiMessage, setAiMessage] = useState("");
   const [mode, setMode] = useState<CensorMode>("black");
   const [drag, setDrag] = useState<Region | null>(null);
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState("");
   const dragStart = useRef<{ x: number; y: number } | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+
+  const allRegions = useMemo(
+    () => [...aiRegions, ...regions],
+    [aiRegions, regions]
+  );
 
   const baseName = file.name.replace(/\.[^.]+$/, "") || "foto";
 
@@ -112,6 +110,9 @@ export default function ImageRedactor({
     setImg(null);
     setLoadError("");
     setRegions([]);
+    setAiRegions([]);
+    setAiStatus("idle");
+    setAiMessage("");
     setDrag(null);
     setMode("black");
     setUploading(false);
@@ -148,6 +149,106 @@ export default function ImageRedactor({
     };
   }, [img]);
 
+  const runAnalysis = useCallback(
+    async (image: HTMLImageElement, signal: AbortSignal) => {
+      setAiStatus("analyzing");
+      setAiMessage("");
+      try {
+        const scale = Math.min(
+          1,
+          ANALYSIS_MAX / Math.max(image.naturalWidth || 1, image.naturalHeight || 1)
+        );
+        const width = Math.max(1, Math.round(image.naturalWidth * scale));
+        const height = Math.max(1, Math.round(image.naturalHeight * scale));
+        const canvas = document.createElement("canvas");
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) throw new Error("No se pudo preparar la imagen.");
+        ctx.fillStyle = "#0b0d12";
+        ctx.fillRect(0, 0, width, height);
+        ctx.drawImage(image, 0, 0, width, height);
+
+        let blob: Blob | null = null;
+        for (const quality of [0.85, 0.7]) {
+          const candidate = await new Promise<Blob | null>((resolve) =>
+            canvas.toBlob(resolve, "image/jpeg", quality)
+          );
+          if (candidate && candidate.size <= 3.5 * 1024 * 1024) {
+            blob = candidate;
+            break;
+          }
+        }
+        if (!blob) {
+          throw new Error("La imagen es demasiado grande para analizarla con IA.");
+        }
+
+        const form = new FormData();
+        form.append("file", blob, "screenshot.jpg");
+        const res = await fetch("/api/admin/redact/analyze", {
+          method: "POST",
+          body: form,
+          signal,
+        });
+        const data = (await res.json().catch(() => ({}))) as {
+          ok?: boolean;
+          boxes?: Array<{ x: number; y: number; w: number; h: number }>;
+          error?: string;
+        };
+        if (signal.aborted) return;
+        if (!res.ok || !data.ok) {
+          throw new Error(
+            data.error ?? "No se pudo analizar la imagen con IA."
+          );
+        }
+        const found: Region[] = (data.boxes ?? [])
+          .filter(
+            (b) =>
+              typeof b.x === "number" &&
+              typeof b.y === "number" &&
+              typeof b.w === "number" &&
+              typeof b.h === "number"
+          )
+          .map((b) => ({
+            x: b.x,
+            y: b.y,
+            w: b.w,
+            h: b.h,
+            mode: "black" as const,
+          }));
+        if (found.length > 0) {
+          setAiRegions(found);
+        } else {
+          setAiRegions([]);
+        }
+        setAiStatus("done");
+        setAiMessage(
+          found.length > 0
+            ? `La IA marcó ${found.length} ${
+                found.length === 1 ? "zona" : "zonas"
+              }. Revisa y ajusta antes de subir.`
+            : "La IA no detectó zonas sensibles. Revisa la imagen manualmente."
+        );
+      } catch (err) {
+        if (signal.aborted) return;
+        setAiStatus("error");
+        setAiMessage(
+          err instanceof Error
+            ? err.message
+            : "No se pudo analizar la imagen con IA. Puedes censurarla manualmente."
+        );
+      }
+    },
+    []
+  );
+
+  useEffect(() => {
+    if (!img) return;
+    const controller = new AbortController();
+    void runAnalysis(img, controller.signal);
+    return () => controller.abort();
+  }, [img, runAnalysis]);
+
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas || !img || !preview) return;
@@ -159,7 +260,7 @@ export default function ImageRedactor({
     ctx.clearRect(0, 0, preview.w, preview.h);
     ctx.drawImage(img, 0, 0, preview.w, preview.h);
 
-    for (const region of regions) {
+    for (const region of allRegions) {
       applyRegion(ctx, region, preview.w, preview.h);
     }
 
@@ -177,7 +278,7 @@ export default function ImageRedactor({
       ctx.strokeRect(sx, sy, sw, sh);
       ctx.restore();
     }
-  }, [img, preview, regions, drag]);
+  }, [img, preview, allRegions, drag]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -271,7 +372,7 @@ export default function ImageRedactor({
       ctx.fillStyle = "#0b0d12";
       ctx.fillRect(0, 0, width, height);
       ctx.drawImage(img, 0, 0, width, height);
-      for (const region of regions) {
+      for (const region of allRegions) {
         applyRegion(ctx, region, width, height);
       }
 
@@ -335,11 +436,10 @@ export default function ImageRedactor({
           </span>
         </p>
         <p className="redactor-subtip">
-          ¿Captura de RuneLite? Usa <b>Auto RuneLite</b> para tapar de una vez
-          la barra de título, overlays de XP/kill count, minimapa con niveles y
-          orbes, chat y panel lateral (cuenta, skills y XP). Revisa la vista
-          previa: números de XP flotantes sobre el juego, el nombre sobre tu
-          personaje u overlays movidos pueden necesitar un recuadro manual.
+          La <b>IA</b> detecta automáticamente nombres/RSN, chat, correo, XP,
+          niveles y kill count, y marca esas zonas. Revisa la vista previa,
+          añade o ajusta recuadros con Bloque negro o Pixelar y recién ahí sube
+          la foto. Si la IA falla, puedes censurar manualmente.
         </p>
 
         <div className="redactor-toolbar">
@@ -363,28 +463,36 @@ export default function ImageRedactor({
             type="button"
             className="redactor-tool auto"
             onClick={() => {
-              setRegions(RUNELITE_PRESET.map((r) => ({ ...r })));
-              setError("");
+              if (img) void runAnalysis(img, new AbortController().signal);
             }}
-            disabled={uploading || !img}
-            title="Tapa barra de título, minimapa, chat y panel lateral"
+            disabled={uploading || !img || aiStatus === "analyzing"}
+            title="Detectar automáticamente nombres, chat, XP, niveles y kill count"
           >
-            ✨ Auto RuneLite
+            {aiStatus === "analyzing" ? "Analizando..." : "✨ Analizar con IA"}
           </button>
           <span className="redactor-spacer" />
           <button
             type="button"
             className="admin-btn ghost"
-            onClick={() => setRegions((prev) => prev.slice(0, -1))}
-            disabled={regions.length === 0 || uploading}
+            onClick={() => {
+              if (regions.length > 0) {
+                setRegions((prev) => prev.slice(0, -1));
+              } else {
+                setAiRegions((prev) => prev.slice(0, -1));
+              }
+            }}
+            disabled={allRegions.length === 0 || uploading}
           >
             Deshacer
           </button>
           <button
             type="button"
             className="admin-btn ghost"
-            onClick={() => setRegions([])}
-            disabled={regions.length === 0 || uploading}
+            onClick={() => {
+              setRegions([]);
+              setAiRegions([]);
+            }}
+            disabled={allRegions.length === 0 || uploading}
           >
             Quitar todo
           </button>
@@ -407,9 +515,21 @@ export default function ImageRedactor({
           )}
         </div>
 
-        {regions.length > 0 && (
+        {aiStatus !== "idle" && (
+          <div className={`redactor-ai-status ${aiStatus}`} role="status">
+            {aiStatus === "analyzing" && <span className="spinner" />}
+            <span>
+              {aiStatus === "analyzing"
+                ? "Analizando la imagen con IA..."
+                : aiMessage}
+            </span>
+          </div>
+        )}
+
+        {allRegions.length > 0 && (
           <div className="redactor-count">
-            {regions.length} {regions.length === 1 ? "zona censurada" : "zonas censuradas"}
+            {allRegions.length}{" "}
+            {allRegions.length === 1 ? "zona censurada" : "zonas censuradas"}
           </div>
         )}
 
@@ -432,9 +552,15 @@ export default function ImageRedactor({
             type="button"
             className="admin-btn primary"
             onClick={confirm}
-            disabled={!img || !preview || uploading}
+            disabled={
+              !img || !preview || uploading || aiStatus === "analyzing"
+            }
           >
-            {uploading ? "Subiendo..." : "Subir foto"}
+            {uploading
+              ? "Subiendo..."
+              : aiStatus === "analyzing"
+              ? "Analizando..."
+              : "Subir foto"}
           </button>
         </div>
       </div>
