@@ -361,9 +361,7 @@ export default function AdminDashboard({
   const [redactQueue, setRedactQueue] = useState<{
     orderId: string;
     files: File[];
-    total: number;
   } | null>(null);
-  const [uploadingRedacted, setUploadingRedacted] = useState(false);
 
   useEffect(() => {
     setOrigin(window.location.origin);
@@ -430,47 +428,36 @@ export default function AdminDashboard({
       return;
     }
     clearError(orderId);
-    setRedactQueue({ orderId, files: selected, total: selected.length });
+    setRedactQueue({ orderId, files: selected });
   };
 
   const cancelRedactor = () => {
-    if (uploadingRedacted) return;
     setRedactQueue(null);
   };
 
-  const uploadRedacted = async (blob: Blob, fileName: string) => {
+  const uploadRedactedOne = async (blob: Blob, fileName: string) => {
     if (!redactQueue) return;
-    const { orderId, files, total } = redactQueue;
-    setUploadingRedacted(true);
-    clearError(orderId);
-    try {
-      const form = new FormData();
-      form.append("file", blob, fileName);
-      const res = await fetch(`/api/admin/orders/${orderId}/images`, {
-        method: "POST",
-        body: form,
-      });
-      const data = (await res.json().catch(() => ({}))) as {
-        ok?: boolean;
-        error?: string;
-      };
-      if (!res.ok || !data.ok) {
-        throw new Error(data.error ?? "No se pudo subir la imagen.");
-      }
-      const remaining = files.slice(1);
-      if (remaining.length > 0) {
-        setRedactQueue({ orderId, files: remaining, total });
-      } else {
-        setRedactQueue(null);
-      }
-      router.refresh();
-    } catch (err) {
-      throw err instanceof Error
-        ? err
-        : new Error("No se pudo subir la imagen.");
-    } finally {
-      setUploadingRedacted(false);
+    const orderId = redactQueue.orderId;
+    const form = new FormData();
+    form.append("file", blob, fileName);
+    const res = await fetch(`/api/admin/orders/${orderId}/images`, {
+      method: "POST",
+      body: form,
+    });
+    const data = (await res.json().catch(() => ({}))) as {
+      ok?: boolean;
+      error?: string;
+    };
+    if (!res.ok || !data.ok) {
+      throw new Error(data.error ?? "No se pudo subir la imagen.");
     }
+    clearError(orderId);
+    router.refresh();
+  };
+
+  const finishRedactedBatch = () => {
+    setRedactQueue(null);
+    router.refresh();
   };
 
   const deleteImage = async (orderId: string, imageId: string) => {
@@ -651,14 +638,15 @@ export default function AdminDashboard({
         </div>
       )}
 
-      {redactQueue && redactQueue.files[0] && (
+      {redactQueue && redactQueue.files.length > 0 && (
         <ImageRedactor
-          key={`${redactQueue.orderId}-${redactQueue.files.length}-${redactQueue.files[0].name}-${redactQueue.files[0].lastModified}`}
-          file={redactQueue.files[0]}
-          currentIndex={redactQueue.total - redactQueue.files.length}
-          totalCount={redactQueue.total}
+          key={`${redactQueue.orderId}-${redactQueue.files
+            .map((f) => `${f.name}-${f.lastModified}-${f.size}`)
+            .join("|")}`}
+          files={redactQueue.files}
           onCancel={cancelRedactor}
-          onConfirm={uploadRedacted}
+          onUploadOne={uploadRedactedOne}
+          onAllUploaded={finishRedactedBatch}
         />
       )}
     </div>
