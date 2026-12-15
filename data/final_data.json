@@ -4180,7 +4180,11 @@
     "description": "Kill The Maiden of Sugadinti without anyone in the team taking damage from the following sources: Blood Spawn projectiles and Blood Spawn trails. Also, without taking damage off prayer and without letting any of the Nylocas Matomenos heal The Maiden.",
     "comp": 4.3,
     "custom_score": 1,
-    "requirements": {},
+    "requirements": {
+        "team_members": {
+            "min": 2
+        }
+    },
     "price": 10,
     "wiki_ca_id": 244
   },
@@ -4193,7 +4197,11 @@
     "description": "Kill the Pestilent Bloat without anyone in the team taking damage from the following sources: Pestilent flies, Falling body parts or The Pestilent Bloats stomp attack.",
     "comp": 6.1,
     "custom_score": 1,
-    "requirements": {},
+    "requirements": {
+        "team_members": {
+            "min": 2
+        }
+    },
     "price": 10,
     "wiki_ca_id": 245
   },
