@@ -24,6 +24,21 @@ interface ImageRedactorProps {
 const PREVIEW_MAX = 1100;
 const EXPORT_MAX = 1600;
 
+/**
+ * Zonas tipicas de un screenshot de RuneLite donde aparece informacion
+ * personal o del personaje: barra de titulo (RSN), overlays superiores
+ * (XP tracker / kill count), minimapa con orbes y niveles, chat y panel
+ * lateral (cuenta/correo, skills, XP). Es una base editable: el admin
+ * puede anadir mas zonas.
+ */
+const RUNELITE_PRESET: Region[] = [
+  { x: 0, y: 0, w: 1, h: 0.035, mode: "black" },
+  { x: 0, y: 0.035, w: 0.3, h: 0.365, mode: "black" },
+  { x: 0.54, y: 0, w: 0.245, h: 0.4, mode: "black" },
+  { x: 0, y: 0.68, w: 0.58, h: 0.32, mode: "black" },
+  { x: 0.775, y: 0, w: 0.225, h: 1, mode: "black" },
+];
+
 function normalizeRect(x1: number, y1: number, x2: number, y2: number) {
   return {
     x: Math.min(x1, x2),
@@ -319,6 +334,13 @@ export default function ImageRedactor({
             {currentIndex + 1} de {totalCount}
           </span>
         </p>
+        <p className="redactor-subtip">
+          ¿Captura de RuneLite? Usa <b>Auto RuneLite</b> para tapar de una vez
+          la barra de título, overlays de XP/kill count, minimapa con niveles y
+          orbes, chat y panel lateral (cuenta, skills y XP). Revisa la vista
+          previa: números de XP flotantes sobre el juego, el nombre sobre tu
+          personaje u overlays movidos pueden necesitar un recuadro manual.
+        </p>
 
         <div className="redactor-toolbar">
           <button
@@ -336,6 +358,18 @@ export default function ImageRedactor({
             disabled={uploading}
           >
             ▦ Pixelar
+          </button>
+          <button
+            type="button"
+            className="redactor-tool auto"
+            onClick={() => {
+              setRegions(RUNELITE_PRESET.map((r) => ({ ...r })));
+              setError("");
+            }}
+            disabled={uploading || !img}
+            title="Tapa barra de título, minimapa, chat y panel lateral"
+          >
+            ✨ Auto RuneLite
           </button>
           <span className="redactor-spacer" />
           <button

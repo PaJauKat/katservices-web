@@ -4282,6 +4282,13 @@ button {
 	margin-bottom: 12px;
 }
 .redactor-tip b { color: var(--text-primary); }
+.redactor-subtip {
+	color: var(--text-muted);
+	font-size: 0.78rem;
+	line-height: 1.55;
+	margin: -6px 0 12px;
+}
+.redactor-subtip b { color: var(--text-primary); }
 .redactor-tip span {
 	display: inline-block;
 	margin-left: 6px;
@@ -4318,6 +4325,15 @@ button {
 	background: rgba(255, 42, 85, 0.16);
 	border-color: var(--border-strong);
 	color: #fff;
+}
+.redactor-tool.auto {
+	border-color: rgba(255, 209, 102, 0.35);
+	color: var(--gold);
+	background: var(--gold-soft);
+}
+.redactor-tool.auto:hover:not(:disabled) {
+	border-color: rgba(255, 209, 102, 0.6);
+	color: #ffe7a8;
 }
 .redactor-tool:disabled { opacity: 0.55; cursor: not-allowed; }
 .redactor-stage {
