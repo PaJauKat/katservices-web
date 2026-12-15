@@ -20,6 +20,7 @@ function formatDate(iso: string): string {
     year: "numeric",
     hour: "2-digit",
     minute: "2-digit",
+    timeZone: "America/Santiago",
   });
 }
 
@@ -83,7 +84,7 @@ interface OrderCardProps {
   error?: string;
   copied: string;
   onComplete: (id: string, regenerate?: boolean) => void;
-  onUpload: (id: string, files: FileList | null, existingCount: number) => void;
+  onUpload: (id: string, files: File[], existingCount: number) => void;
   onDeleteImage: (id: string, imageId: string) => void;
   onReviewStatus: (id: string, status: ReviewStatus) => void;
   onCopy: (id: string, label: "link" | "msg", text: string) => void;
@@ -283,7 +284,7 @@ function OrderCard({
                     multiple
                     disabled={busy === `upload:${order.id}`}
                     onChange={(e) => {
-                      const files = e.currentTarget.files;
+                      const files = Array.from(e.currentTarget.files ?? []);
                       e.currentTarget.value = "";
                       onUpload(order.id, files, order.images.length);
                     }}
@@ -430,10 +431,9 @@ export default function AdminDashboard({
 
   const uploadImages = async (
     orderId: string,
-    fileList: FileList | null,
+    files: File[],
     existingCount: number
   ) => {
-    const files = Array.from(fileList ?? []);
     if (files.length === 0) return;
     const remaining = Math.max(0, 6 - existingCount);
     if (remaining === 0) {

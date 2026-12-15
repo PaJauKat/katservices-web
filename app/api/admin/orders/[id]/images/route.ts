@@ -72,7 +72,15 @@ export async function POST(
   const ext = ALLOWED[file.type];
   const pathname = `orders/${id}/media/${imageId}.${ext}`;
   const bytes = new Uint8Array(await file.arrayBuffer());
-  await putFile(pathname, bytes, file.type);
+  try {
+    await putFile(pathname, bytes, file.type);
+  } catch (err) {
+    console.error("Image upload failed", id, err);
+    return NextResponse.json(
+      { ok: false, error: "Could not save the photo. Please try again." },
+      { status: 500 }
+    );
+  }
 
   const alt =
     file.name
