@@ -35,14 +35,33 @@ const caData = caDataRaw as CAData[];
 const teamTasks = caData.filter((ca) => isTeamTask(ca.requirements));
 const teamTaskIds = new Set(teamTasks.map((t) => t.wiki_ca_id));
 
-const TiersCA: Record<string, number> = Object.freeze({
-  EASY: 41,
-  MEDIUM: 161,
-  HARD: 419,
-  ELITE: 1075,
-  MASTER: 1945,
-  GRANDMASTER: 2671,
+const tierKeys = ["EASY", "MEDIUM", "HARD", "ELITE", "MASTER", "GRANDMASTER"] as const;
+
+const TIER_LABELS: Record<(typeof tierKeys)[number], string> = Object.freeze({
+  EASY: "Easy",
+  MEDIUM: "Medium",
+  HARD: "Hard",
+  ELITE: "Elite",
+  MASTER: "Master",
+  GRANDMASTER: "Grandmaster",
 });
+
+// Los umbrales de cada tier son la suma acumulada de puntos de las tareas
+// hasta ese tier (el wiki los recalcula cada vez que agregan tareas nuevas).
+const TiersCA: Record<string, number> = (() => {
+  const pointsByTier: Record<string, number> = {};
+  for (const ca of caData) {
+    const key = ca.tier.trim().toUpperCase();
+    pointsByTier[key] = (pointsByTier[key] ?? 0) + ca.pts;
+  }
+  let cumulative = 0;
+  const thresholds: Record<string, number> = {};
+  for (const key of tierKeys) {
+    cumulative += pointsByTier[key] ?? 0;
+    thresholds[key] = cumulative;
+  }
+  return Object.freeze(thresholds);
+})();
 
 const TierOrder: Record<string, number> = Object.freeze({
   EASY: 1,
@@ -53,8 +72,6 @@ const TierOrder: Record<string, number> = Object.freeze({
   GRANDMASTER: 6,
 });
 
-const tierKeys = ["EASY", "MEDIUM", "HARD", "ELITE", "MASTER", "GRANDMASTER"] as const;
-
 const TIER_IMAGES: Record<string, string> = Object.freeze({
   EASY: "/images/ca-hilts/Ghommal_hilt_1.png",
   MEDIUM: "/images/ca-hilts/Ghommal_hilt_2.png",
@@ -64,14 +81,10 @@ const TIER_IMAGES: Record<string, string> = Object.freeze({
   GRANDMASTER: "/images/ca-hilts/Ghommal_hilt_6.png",
 });
 
-const TIER_OPTIONS = [
-  { value: "EASY", label: "Easy (41 pts)" },
-  { value: "MEDIUM", label: "Medium (161 pts)" },
-  { value: "HARD", label: "Hard (419 pts)" },
-  { value: "ELITE", label: "Elite (1,075 pts)" },
-  { value: "MASTER", label: "Master (1,945 pts)" },
-  { value: "GRANDMASTER", label: "Grandmaster (2,671 pts)" },
-];
+const TIER_OPTIONS = tierKeys.map((key) => ({
+  value: key,
+  label: `${TIER_LABELS[key]} (${TiersCA[key].toLocaleString("en-US")} pts)`,
+}));
 
 const TIER_PILLS = [
   { key: "ALL", label: "Todos los Tiers" },
