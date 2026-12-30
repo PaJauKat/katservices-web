@@ -1,8 +1,30 @@
 import { createHash, randomBytes } from "node:crypto";
-import { deleteFile, listJson, readJson, writeJson } from "@/lib/storage";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  inArray,
+  isNull,
+  or,
+  sql,
+  type SQL,
+} from "drizzle-orm";
+import { getDb } from "@/lib/db";
+import {
+  orderImages,
+  orderItems,
+  orders,
+  reviews,
+  users,
+} from "@/lib/db/schema";
 import type {
+  OrderImage,
+  OrderItemSnapshot,
   OrderRecord,
+  OrderStatus,
   PublicReview,
+  ReviewRecord,
   ReviewStats,
   ReviewStatus,
 } from "@/lib/review-types";
@@ -10,28 +32,223 @@ import type {
 export const ORDER_ID_RE = /^KAT-[A-Z0-9]{6}$/;
 
 export function isValidOrderId(id: string): boolean {
-  return ORDER_ID_RE.test(id);
+  return typeof id === "string" && ORDER_ID_RE.test(id);
 }
 
-export function orderPath(id: string): string {
-  return `orders/${id}.json`;
+type OrderRow = typeof orders.$inferSelect;
+type OrderItemRow = typeof orderItems.$inferSelect;
+type OrderImageRow = typeof orderImages.$inferSelect;
+type ReviewRow = typeof reviews.$inferSelect;
+
+interface JoinedOrderRow {
+  order: OrderRow;
+  user: {
+    id: string;
+    email: string | null;
+    name: string | null;
+    discordUsername: string | null;
+  } | null;
+}
+
+function mapReview(row: ReviewRow): ReviewRecord {
+  return {
+    id: row.id,
+    rating: row.rating,
+    feedback: row.feedback,
+    displayName: row.displayName,
+    anonymous: row.anonymous,
+    createdAt: row.createdAt.toISOString(),
+    status: row.status as ReviewStatus,
+  };
+}
+
+function mapOrder(
+  row: JoinedOrderRow,
+  items: OrderItemRow[],
+  images: OrderImageRow[],
+  review: ReviewRow | undefined
+): OrderRecord {
+  const order = row.order;
+  return {
+    id: order.id,
+    createdAt: order.createdAt.toISOString(),
+    discord: order.discord,
+    currency: order.currency,
+    items: items.map((item) => ({
+      name: item.name,
+      meta: item.meta,
+      qty: item.qty,
+      lineGP: Number(item.lineGp),
+    })),
+    subtotalGP: Number(order.subtotalGp),
+    discountBps: order.discountBps,
+    discountGP: Number(order.discountGp),
+    totalGP: Number(order.totalGp),
+    tierKey: order.tierKey,
+    status: order.status as OrderStatus,
+    completedAt: order.completedAt ? order.completedAt.toISOString() : null,
+    reviewToken: order.reviewToken,
+    reviewTokenHash: order.reviewTokenHash,
+    reviewTokenCreatedAt: order.reviewTokenCreatedAt
+      ? order.reviewTokenCreatedAt.toISOString()
+      : null,
+    reviewTokenExpiresAt: order.reviewTokenExpiresAt
+      ? order.reviewTokenExpiresAt.toISOString()
+      : null,
+    images: images.map((img) => ({
+      id: img.id,
+      pathname: img.pathname,
+      contentType: img.contentType,
+      size: img.size,
+      alt: img.alt,
+      uploadedAt: img.uploadedAt.toISOString(),
+    })),
+    review: review ? mapReview(review) : null,
+    userId: order.userId,
+    account: row.user
+      ? {
+          id: row.user.id,
+          email: row.user.email,
+          name: row.user.name,
+          discordUsername: row.user.discordUsername,
+        }
+      : null,
+  };
+}
+
+async function loadOrders(where?: SQL): Promise<OrderRecord[]> {
+  const db = getDb();
+  const selection = db
+    .select({
+      order: orders,
+      user: {
+        id: users.id,
+        email: users.email,
+        name: users.name,
+        discordUsername: users.discordUsername,
+      },
+    })
+    .from(orders)
+    .leftJoin(users, eq(orders.userId, users.id));
+
+  const rows: JoinedOrderRow[] = where
+    ? await selection.where(where).orderBy(desc(orders.createdAt))
+    : await selection.orderBy(desc(orders.createdAt));
+
+  if (rows.length === 0) return [];
+  const ids = rows.map((r) => r.order.id);
+
+  const [itemRows, imageRows, reviewRows] = await Promise.all([
+    db
+      .select()
+      .from(orderItems)
+      .where(inArray(orderItems.orderId, ids))
+      .orderBy(asc(orderItems.position)),
+    db
+      .select()
+      .from(orderImages)
+      .where(inArray(orderImages.orderId, ids))
+      .orderBy(asc(orderImages.uploadedAt)),
+    db.select().from(reviews).where(inArray(reviews.orderId, ids)),
+  ]);
+
+  const itemsByOrder = new Map<string, OrderItemRow[]>();
+  for (const item of itemRows) {
+    const list = itemsByOrder.get(item.orderId) ?? [];
+    list.push(item);
+    itemsByOrder.set(item.orderId, list);
+  }
+  const imagesByOrder = new Map<string, OrderImageRow[]>();
+  for (const image of imageRows) {
+    const list = imagesByOrder.get(image.orderId) ?? [];
+    list.push(image);
+    imagesByOrder.set(image.orderId, list);
+  }
+  const reviewByOrder = new Map<string, ReviewRow>();
+  for (const review of reviewRows) reviewByOrder.set(review.orderId, review);
+
+  return rows.map((row) =>
+    mapOrder(
+      row,
+      itemsByOrder.get(row.order.id) ?? [],
+      imagesByOrder.get(row.order.id) ?? [],
+      reviewByOrder.get(row.order.id)
+    )
+  );
 }
 
 export async function readOrder(id: string): Promise<OrderRecord | null> {
   if (!isValidOrderId(id)) return null;
-  return readJson<OrderRecord>(orderPath(id));
+  const found = await loadOrders(eq(orders.id, id));
+  return found[0] ?? null;
 }
 
-export async function saveOrder(order: OrderRecord): Promise<void> {
-  await writeJson(orderPath(order.id), order);
+export async function orderIdExists(id: string): Promise<boolean> {
+  const db = getDb();
+  const [row] = await db
+    .select({ id: orders.id })
+    .from(orders)
+    .where(eq(orders.id, id))
+    .limit(1);
+  return Boolean(row);
 }
 
 export async function listOrders(): Promise<OrderRecord[]> {
-  const entries = await listJson<OrderRecord>("orders/");
-  return entries
-    .map((e) => e.value)
-    .filter((o) => o && typeof o.id === "string")
-    .sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1));
+  return loadOrders();
+}
+
+export async function listUserOrders(userId: string): Promise<OrderRecord[]> {
+  return loadOrders(eq(orders.userId, userId));
+}
+
+export interface CreateOrderInput {
+  id: string;
+  userId: string | null;
+  discord: string;
+  currency: string;
+  items: OrderItemSnapshot[];
+  subtotalGP: number;
+  discountBps: number;
+  discountGP: number;
+  totalGP: number;
+  tierKey: string | null;
+  createdAt?: string;
+}
+
+export async function createOrder(
+  input: CreateOrderInput
+): Promise<OrderRecord | null> {
+  const db = getDb();
+  const createdAt = input.createdAt ? new Date(input.createdAt) : new Date();
+  await db.transaction(async (tx) => {
+    await tx.insert(orders).values({
+      id: input.id,
+      userId: input.userId,
+      discord: input.discord,
+      currency: input.currency,
+      subtotalGp: input.subtotalGP,
+      discountBps: input.discountBps,
+      discountGp: input.discountGP,
+      totalGp: input.totalGP,
+      tierKey: input.tierKey,
+      status: "pending",
+      createdAt,
+      updatedAt: createdAt,
+    });
+    if (input.items.length > 0) {
+      await tx.insert(orderItems).values(
+        input.items.map((item, index) => ({
+          orderId: input.id,
+          name: item.name,
+          meta: item.meta ?? null,
+          qty: item.qty,
+          lineGp: item.lineGP,
+          position: index,
+        }))
+      );
+    }
+  });
+  return readOrder(input.id);
 }
 
 export function hashToken(token: string): string {
@@ -42,10 +259,6 @@ export interface ReviewTokenRecord {
   orderId: string;
   createdAt: string;
   expiresAt: string;
-}
-
-function tokenPath(hash: string): string {
-  return `review-tokens/${hash}.json`;
 }
 
 export function reviewLinkDays(): number {
@@ -69,10 +282,15 @@ export async function completeOrder(
   const order = await readOrder(orderId);
   if (!order) return null;
 
+  const db = getDb();
   const now = Date.now();
+  const updates: Partial<typeof orders.$inferInsert> = {
+    updatedAt: new Date(now),
+  };
+
   if (order.status !== "completed") {
-    order.status = "completed";
-    order.completedAt = new Date(now).toISOString();
+    updates.status = "completed";
+    updates.completedAt = new Date(now);
   }
 
   const existingValid = Boolean(
@@ -83,30 +301,18 @@ export async function completeOrder(
   );
 
   if (!existingValid || regenerate) {
-    if (order.reviewTokenHash) {
-      await deleteFile(tokenPath(order.reviewTokenHash));
-    }
     const token = generateReviewToken();
     const hash = hashToken(token);
-    const createdAt = new Date(now).toISOString();
-    const expiresAt = new Date(
+    updates.reviewToken = token;
+    updates.reviewTokenHash = hash;
+    updates.reviewTokenCreatedAt = new Date(now);
+    updates.reviewTokenExpiresAt = new Date(
       now + reviewLinkDays() * 24 * 60 * 60 * 1000
-    ).toISOString();
-
-    order.reviewToken = token;
-    order.reviewTokenHash = hash;
-    order.reviewTokenCreatedAt = createdAt;
-    order.reviewTokenExpiresAt = expiresAt;
-
-    await writeJson(tokenPath(hash), {
-      orderId: order.id,
-      createdAt,
-      expiresAt,
-    } satisfies ReviewTokenRecord);
+    );
   }
 
-  await saveOrder(order);
-  return order;
+  await db.update(orders).set(updates).where(eq(orders.id, orderId));
+  return readOrder(orderId);
 }
 
 export async function getOrderByReviewToken(
@@ -116,11 +322,30 @@ export async function getOrderByReviewToken(
     return null;
   }
   const hash = hashToken(token);
-  const tokenRecord = await readJson<ReviewTokenRecord>(tokenPath(hash));
-  if (!tokenRecord?.orderId) return null;
-  const order = await readOrder(tokenRecord.orderId);
-  if (!order || order.reviewTokenHash !== hash) return null;
-  return { order, tokenRecord };
+  const db = getDb();
+  const [row] = await db
+    .select({ id: orders.id })
+    .from(orders)
+    .where(eq(orders.reviewTokenHash, hash))
+    .limit(1);
+  if (!row) return null;
+  const order = await readOrder(row.id);
+  if (
+    !order ||
+    order.reviewTokenHash !== hash ||
+    !order.reviewTokenCreatedAt ||
+    !order.reviewTokenExpiresAt
+  ) {
+    return null;
+  }
+  return {
+    order,
+    tokenRecord: {
+      orderId: order.id,
+      createdAt: order.reviewTokenCreatedAt,
+      expiresAt: order.reviewTokenExpiresAt,
+    },
+  };
 }
 
 export function toPublicReview(order: OrderRecord): PublicReview | null {
@@ -149,11 +374,26 @@ export function toPublicReview(order: OrderRecord): PublicReview | null {
 }
 
 export async function listPublicReviews(): Promise<PublicReview[]> {
-  const orders = await listOrders();
-  return orders
-    .map(toPublicReview)
-    .filter((r): r is PublicReview => r !== null)
-    .sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1));
+  const db = getDb();
+  const approved = await db
+    .select({ orderId: reviews.orderId })
+    .from(reviews)
+    .where(eq(reviews.status, "approved"))
+    .orderBy(desc(reviews.createdAt));
+  if (approved.length === 0) return [];
+
+  const orderIds = approved.map((r) => r.orderId);
+  const loaded = await loadOrders(inArray(orders.id, orderIds));
+  const byId = new Map(loaded.map((order) => [order.id, order]));
+
+  const out: PublicReview[] = [];
+  for (const id of orderIds) {
+    const order = byId.get(id);
+    if (!order) continue;
+    const review = toPublicReview(order);
+    if (review) out.push(review);
+  }
+  return out;
 }
 
 export function computeReviewStats(reviews: PublicReview[]): ReviewStats {
@@ -178,13 +418,147 @@ export function computeReviewStats(reviews: PublicReview[]): ReviewStats {
   };
 }
 
+export interface AddReviewInput {
+  rating: number;
+  feedback: string;
+  displayName: string | null;
+  anonymous: boolean;
+}
+
+export async function addReview(
+  orderId: string,
+  input: AddReviewInput
+): Promise<ReviewRecord> {
+  const db = getDb();
+  const now = new Date();
+  const [row] = await db
+    .insert(reviews)
+    .values({
+      orderId,
+      rating: input.rating,
+      feedback: input.feedback,
+      displayName: input.displayName,
+      anonymous: input.anonymous,
+      status: "pending",
+      createdAt: now,
+      updatedAt: now,
+    })
+    .returning();
+  return mapReview(row);
+}
+
+export interface ReviewUpdateInput {
+  rating?: number;
+  feedback?: string;
+  displayName?: string | null;
+  anonymous?: boolean;
+  status?: ReviewStatus;
+}
+
+export async function updateReview(
+  orderId: string,
+  patch: ReviewUpdateInput
+): Promise<OrderRecord | null> {
+  const db = getDb();
+  const set: Partial<typeof reviews.$inferInsert> = {
+    updatedAt: new Date(),
+  };
+  if (patch.rating !== undefined) set.rating = patch.rating;
+  if (patch.feedback !== undefined) set.feedback = patch.feedback;
+  if (patch.displayName !== undefined) set.displayName = patch.displayName;
+  if (patch.anonymous !== undefined) set.anonymous = patch.anonymous;
+  if (patch.status !== undefined) set.status = patch.status;
+
+  const updated = await db
+    .update(reviews)
+    .set(set)
+    .where(eq(reviews.orderId, orderId))
+    .returning({ id: reviews.id });
+  if (updated.length === 0) return null;
+  return readOrder(orderId);
+}
+
 export async function setReviewStatus(
   orderId: string,
   status: ReviewStatus
 ): Promise<OrderRecord | null> {
-  const order = await readOrder(orderId);
-  if (!order?.review) return null;
-  order.review.status = status;
-  await saveOrder(order);
-  return order;
+  return updateReview(orderId, { status });
+}
+
+export async function deleteReview(orderId: string): Promise<boolean> {
+  const db = getDb();
+  const deleted = await db
+    .delete(reviews)
+    .where(eq(reviews.orderId, orderId))
+    .returning({ id: reviews.id });
+  return deleted.length > 0;
+}
+
+export async function addOrderImage(
+  orderId: string,
+  image: OrderImage
+): Promise<OrderRecord | null> {
+  const db = getDb();
+  await db.insert(orderImages).values({
+    id: image.id,
+    orderId,
+    pathname: image.pathname,
+    contentType: image.contentType,
+    size: image.size,
+    alt: image.alt,
+    uploadedAt: new Date(image.uploadedAt),
+  });
+  return readOrder(orderId);
+}
+
+export async function deleteOrderImage(
+  orderId: string,
+  imageId: string
+): Promise<boolean> {
+  const db = getDb();
+  const deleted = await db
+    .delete(orderImages)
+    .where(and(eq(orderImages.id, imageId), eq(orderImages.orderId, orderId)))
+    .returning({ id: orderImages.id });
+  return deleted.length > 0;
+}
+
+/**
+ * Vincula pedidos antiguos (sin cuenta) a un usuario cuando coincide su
+ * username de Discord verificado vía OAuth.
+ */
+export async function claimOrdersByDiscord(
+  userId: string,
+  handles: string[]
+): Promise<string[]> {
+  const normalized = Array.from(
+    new Set(
+      handles
+        .map((handle) => handle.trim().replace(/^@/, "").toLowerCase())
+        .filter(Boolean)
+    )
+  );
+  if (normalized.length === 0) return [];
+  const db = getDb();
+  const conditions = normalized.map(
+    (handle) =>
+      sql`btrim(lower(${orders.discord}), ' @') = ${handle}`
+  );
+  const updated = await db
+    .update(orders)
+    .set({ userId, updatedAt: new Date() })
+    .where(and(isNull(orders.userId), or(...conditions)))
+    .returning({ id: orders.id });
+  return updated.map((row) => row.id);
+}
+
+export async function getUserLifetimeSpend(userId: string): Promise<number> {
+  const db = getDb();
+  const [row] = await db
+    .select({
+      total: sql<string>`coalesce(sum(${orders.totalGp}), 0)::bigint`,
+    })
+    .from(orders)
+    .where(and(eq(orders.userId, userId), eq(orders.status, "completed")));
+  return Number(row?.total ?? 0);
 }

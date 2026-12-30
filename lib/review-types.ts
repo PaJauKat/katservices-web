@@ -29,22 +29,40 @@ export interface ReviewRecord {
   status: ReviewStatus;
 }
 
+export interface OrderAccountInfo {
+  id: string;
+  email: string | null;
+  name: string | null;
+  discordUsername: string | null;
+}
+
 export interface OrderRecord {
   id: string;
   createdAt: string;
   discord: string;
   currency: string;
   items: OrderItemSnapshot[];
+  /** Subtotal before the loyalty discount, in GP. */
+  subtotalGP: number;
+  /** Loyalty discount snapshot in basis points (1% = 100 bps). */
+  discountBps: number;
+  /** Loyalty discount amount, in GP. */
+  discountGP: number;
+  /** Final total after the loyalty discount, in GP. */
   totalGP: number;
+  tierKey?: string | null;
   status: OrderStatus;
   completedAt?: string | null;
-  /** Token en claro: solo se usa en el panel privado de administración. */
+  /** Token en claro: solo se usa en el panel privado de administración y en la cuenta del cliente. */
   reviewToken?: string | null;
   reviewTokenHash?: string | null;
   reviewTokenCreatedAt?: string | null;
   reviewTokenExpiresAt?: string | null;
   images: OrderImage[];
   review?: ReviewRecord | null;
+  userId?: string | null;
+  /** Datos de la cuenta vinculada al pedido (solo admin / dueño). */
+  account?: OrderAccountInfo | null;
 }
 
 export interface PublicReviewImage {
@@ -70,11 +88,62 @@ export interface ReviewStats {
   distribution: Record<1 | 2 | 3 | 4 | 5, number>;
 }
 
+export interface LoyaltyTier {
+  key: string;
+  name: string;
+  minLifetimeGp: number;
+  /** Discount in basis points (1% = 100 bps). */
+  discountBps: number;
+  color: string;
+  description: string | null;
+  sortOrder: number;
+  active: boolean;
+}
+
+export interface TierSummary {
+  lifetimeGP: number;
+  current: LoyaltyTier;
+  next: LoyaltyTier | null;
+  progressPercent: number;
+  gpToNext: number;
+  discountPercent: number;
+}
+
+export interface AccountSummary {
+  user: {
+    id: string;
+    email: string | null;
+    name: string | null;
+    image: string | null;
+    discordUsername: string | null;
+    discordId: string | null;
+    /** Whether a Discord identity is linked to the auth account. */
+    discordLinked: boolean;
+    createdAt: string;
+  };
+  tier: TierSummary;
+  tiers: LoyaltyTier[];
+}
+
 export function formatGP(n: number): string {
   if (!Number.isFinite(n) || n <= 0) return "0";
   if (n < 1_000_000) {
     return `${Math.round(n / 1_000).toLocaleString("en-US")}K`;
   }
+  if (n >= 1_000_000_000) {
+    const billions = Math.round((n / 1_000_000_000) * 10) / 10;
+    return `${Number.isInteger(billions) ? billions.toFixed(0) : billions.toFixed(1)}B`;
+  }
   const millions = Math.round((n / 1_000_000) * 10) / 10;
   return `${Number.isInteger(millions) ? millions.toFixed(0) : millions.toFixed(1)}M`;
+}
+
+export function formatGPExact(n: number): string {
+  if (!Number.isFinite(n)) return "0";
+  return `${Math.round(n).toLocaleString("en-US")} GP`;
+}
+
+export function formatDiscountPercent(bps: number): string {
+  const pct = bps / 100;
+  return `${Number.isInteger(pct) ? pct.toFixed(0) : pct.toFixed(1)}%`;
 }

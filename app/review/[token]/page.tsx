@@ -7,7 +7,11 @@ import ReviewGallery from "@/components/ReviewGallery";
 import DiscordButton from "@/components/DiscordButton";
 import { STORE } from "@/lib/config";
 import { getOrderByReviewToken } from "@/lib/reviews";
-import { formatGP, type OrderRecord } from "@/lib/review-types";
+import {
+  formatDiscountPercent,
+  formatGP,
+  type OrderRecord,
+} from "@/lib/review-types";
 
 export const dynamic = "force-dynamic";
 
@@ -90,6 +94,20 @@ function OrderSummaryCard({ order }: { order: OrderRecord }) {
           </li>
         ))}
       </ul>
+      {order.discountGP > 0 && (
+        <>
+          <div className="review-total-row review-total-subtle">
+            <span>Subtotal</span>
+            <span>{formatGP(order.subtotalGP)} GP</span>
+          </div>
+          <div className="review-total-row review-total-discount">
+            <span>
+              Loyalty discount ({formatDiscountPercent(order.discountBps)})
+            </span>
+            <span>-{formatGP(order.discountGP)} GP</span>
+          </div>
+        </>
+      )}
       <div className="review-total-row">
         <span>Total</span>
         <strong>{formatGP(order.totalGP)} GP</strong>
@@ -252,7 +270,15 @@ export default async function ReviewPage({
                 Verified order badge once approved.
               </p>
             </div>
-            <ReviewForm token={token} defaultName={order.discord || ""} />
+            <ReviewForm
+              token={token}
+              defaultName={
+                order.account?.discordUsername ||
+                order.account?.name ||
+                order.discord ||
+                ""
+              }
+            />
           </section>
         </aside>
       </div>

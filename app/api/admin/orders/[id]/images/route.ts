@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { NextResponse } from "next/server";
 import { requireAdmin } from "@/lib/admin-auth";
-import { isValidOrderId, readOrder, saveOrder } from "@/lib/reviews";
+import { addOrderImage, isValidOrderId, readOrder } from "@/lib/reviews";
 import { putFile } from "@/lib/storage";
 import type { OrderImage } from "@/lib/review-types";
 
@@ -97,8 +97,13 @@ export async function POST(
     uploadedAt: new Date().toISOString(),
   };
 
-  order.images.push(image);
-  await saveOrder(order);
+  const updated = await addOrderImage(id, image);
+  if (!updated) {
+    return NextResponse.json(
+      { ok: false, error: "Could not attach the photo to the order." },
+      { status: 500 }
+    );
+  }
 
   return NextResponse.json({ ok: true, image });
 }

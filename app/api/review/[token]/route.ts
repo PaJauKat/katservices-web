@@ -1,9 +1,5 @@
-import { randomUUID } from "node:crypto";
 import { NextResponse } from "next/server";
-import {
-  getOrderByReviewToken,
-  saveOrder,
-} from "@/lib/reviews";
+import { addReview, getOrderByReviewToken } from "@/lib/reviews";
 import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
 
 function cleanText(input: unknown, max: number): string {
@@ -107,16 +103,20 @@ export async function POST(
     );
   }
 
-  order.review = {
-    id: randomUUID(),
-    rating,
-    feedback,
-    displayName: anonymous ? null : displayName,
-    anonymous,
-    createdAt: new Date().toISOString(),
-    status: "pending",
-  };
+  try {
+    await addReview(order.id, {
+      rating,
+      feedback,
+      displayName: anonymous ? null : displayName,
+      anonymous,
+    });
+  } catch (err) {
+    console.error("Failed to save review", order.id, err);
+    return NextResponse.json(
+      { ok: false, error: "Could not save your feedback. Please try again." },
+      { status: 500 }
+    );
+  }
 
-  await saveOrder(order);
   return NextResponse.json({ ok: true });
 }

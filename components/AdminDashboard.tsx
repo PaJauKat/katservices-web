@@ -4,10 +4,15 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import Stars from "@/components/Stars";
 import ImageRedactor from "@/components/ImageRedactor";
+import AdminReviewBox, {
+  type AdminReviewPatch,
+} from "@/components/AdminReviewBox";
+import AdminTiers from "@/components/AdminTiers";
 import {
+  formatDiscountPercent,
   formatGP,
+  type LoyaltyTier,
   type OrderRecord,
   type ReviewStatus,
 } from "@/lib/review-types";
@@ -66,7 +71,9 @@ interface OrderCardProps {
   onComplete: (id: string, regenerate?: boolean) => void;
   onUpload: (id: string, files: File[], existingCount: number) => void;
   onDeleteImage: (id: string, imageId: string) => void;
-  onReviewStatus: (id: string, status: ReviewStatus) => void;
+  onReviewStatus: (id: string, status: ReviewStatus) => void | Promise<boolean>;
+  onReviewSave: (id: string, patch: AdminReviewPatch) => void | Promise<boolean>;
+  onReviewDelete: (id: string) => void | Promise<void>;
   onCopy: (id: string, label: "link" | "msg", text: string) => void;
 }
 
@@ -86,6 +93,8 @@ function OrderCard({
   onUpload,
   onDeleteImage,
   onReviewStatus,
+  onReviewSave,
+  onReviewDelete,
   onCopy,
 }: OrderCardProps) {
   const completed = order.status === "completed";
@@ -119,11 +128,46 @@ function OrderCard({
               Discord:{" "}
               <b>{order.discord ? `@${order.discord}` : "no indicado"}</b>
             </span>
+            <span>
+              Cuenta:{" "}
+              {order.account ? (
+                <b>
+                  {order.account.name || order.account.email || "Vinculada"}
+                  {order.account.name && order.account.email
+                    ? ` · ${order.account.email}`
+                    : ""}
+                </b>
+              ) : (
+                <b>Invitado</b>
+              )}
+            </span>
+            {order.account?.discordUsername && (
+              <span>
+                Discord verificado: <b>@{order.account.discordUsername}</b>
+              </span>
+            )}
             <span>Moneda: {order.currency}</span>
           </div>
         </div>
         <div className="admin-order-total">{formatGP(order.totalGP)} GP</div>
       </div>
+
+      {order.discountGP > 0 && (
+        <div className="admin-order-discount">
+          <span>
+            Subtotal: <b>{formatGP(order.subtotalGP)} GP</b>
+          </span>
+          <span>
+            Descuento fidelidad
+            {order.tierKey ? ` (${order.tierKey})` : ""}{" "}
+            {formatDiscountPercent(order.discountBps)}:{" "}
+            <b>-{formatGP(order.discountGP)} GP</b>
+          </span>
+          <span>
+            Total cobrado: <b>{formatGP(order.totalGP)} GP</b>
+          </span>
+        </div>
+      )}
 
       <div className="admin-items">
         {order.items.map((item, idx) => (
@@ -289,43 +333,14 @@ function OrderCard({
           <div className="admin-section">
             <div className="admin-section-title">Feedback del cliente</div>
             {order.review ? (
-              <div className="admin-review-box">
-                <div className="admin-review-top">
-                  <Stars rating={order.review.rating} size="md" />
-                  <span className={`admin-badge review-${order.review.status}`}>
-                    {statusLabel(order.review.status)}
-                  </span>
-                </div>
-                <p className="admin-review-text">
-                  &ldquo;{order.review.feedback}&rdquo;
-                </p>
-                <div className="admin-review-meta">
-                  — {order.review.anonymous ? "Anónimo" : order.review.displayName}{" "}
-                  · {formatDate(order.review.createdAt)}
-                </div>
-                <div className="admin-actions-row">
-                  {order.review.status !== "approved" && (
-                    <button
-                      type="button"
-                      className="admin-btn success"
-                      onClick={() => onReviewStatus(order.id, "approved")}
-                      disabled={busy === `review:${order.id}`}
-                    >
-                      Aprobar y publicar
-                    </button>
-                  )}
-                  {order.review.status !== "hidden" && (
-                    <button
-                      type="button"
-                      className="admin-btn ghost"
-                      onClick={() => onReviewStatus(order.id, "hidden")}
-                      disabled={busy === `review:${order.id}`}
-                    >
-                      Ocultar
-                    </button>
-                  )}
-                </div>
-              </div>
+              <AdminReviewBox
+                orderId={order.id}
+                review={order.review}
+                busy={busy}
+                onStatus={onReviewStatus}
+                onSave={onReviewSave}
+                onDelete={onReviewDelete}
+              />
             ) : (
               <div className="admin-help">
                 Todavía no ha dejado feedback. Envíale el link cuando tengas las
@@ -347,8 +362,10 @@ function OrderCard({
 
 export default function AdminDashboard({
   orders,
+  tiers,
 }: {
   orders: OrderRecord[];
+  tiers: LoyaltyTier[];
 }) {
   const router = useRouter();
   const [origin, setOrigin] = useState("");
@@ -486,7 +503,10 @@ export default function AdminDashboard({
     }
   };
 
-  const updateReviewStatus = async (orderId: string, status: ReviewStatus) => {
+  const updateReviewStatus = async (
+    orderId: string,
+    status: ReviewStatus
+  ): Promise<boolean> => {
     setBusy(`review:${orderId}`);
     clearError(orderId);
     try {
@@ -501,6 +521,65 @@ export default function AdminDashboard({
       };
       if (!res.ok || !data.ok) {
         throw new Error(data.error ?? "No se pudo actualizar la reseña.");
+      }
+      router.refresh();
+      return true;
+    } catch (err) {
+      setError(
+        orderId,
+        err instanceof Error ? err.message : "Error inesperado."
+      );
+      return false;
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const saveReview = async (
+    orderId: string,
+    patch: AdminReviewPatch
+  ): Promise<boolean> => {
+    setBusy(`review-edit:${orderId}`);
+    clearError(orderId);
+    try {
+      const res = await fetch(`/api/admin/orders/${orderId}/review`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(patch),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        error?: string;
+      };
+      if (!res.ok || !data.ok) {
+        throw new Error(data.error ?? "No se pudo guardar la reseña.");
+      }
+      router.refresh();
+      return true;
+    } catch (err) {
+      setError(
+        orderId,
+        err instanceof Error ? err.message : "Error inesperado."
+      );
+      return false;
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const deleteReview = async (orderId: string) => {
+    setBusy(`review-delete:${orderId}`);
+    clearError(orderId);
+    try {
+      const res = await fetch(`/api/admin/orders/${orderId}/review`, {
+        method: "DELETE",
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        error?: string;
+      };
+      if (!res.ok || !data.ok) {
+        throw new Error(data.error ?? "No se pudo eliminar la reseña.");
       }
       router.refresh();
     } catch (err) {
@@ -592,6 +671,8 @@ export default function AdminDashboard({
         </div>
       </div>
 
+      <AdminTiers tiers={tiers} />
+
       <div className="admin-filters">
         {(
           [
@@ -632,6 +713,8 @@ export default function AdminDashboard({
               onUpload={openRedactor}
               onDeleteImage={deleteImage}
               onReviewStatus={updateReviewStatus}
+              onReviewSave={saveReview}
+              onReviewDelete={deleteReview}
               onCopy={copyText}
             />
           ))}

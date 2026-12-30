@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import AdminLogin from "@/components/AdminLogin";
 import AdminDashboard from "@/components/AdminDashboard";
 import { isAdmin, isAdminConfigured } from "@/lib/admin-auth";
+import { getTiers } from "@/lib/loyalty";
 import { listOrders } from "@/lib/reviews";
 
 export const dynamic = "force-dynamic";
@@ -20,6 +21,6 @@ export default async function AdminPage() {
   if (!authed) {
     return <AdminLogin configured={true} />;
   }
-  const orders = await listOrders();
-  return <AdminDashboard orders={orders} />;
+  const [orders, tiers] = await Promise.all([listOrders(), getTiers()]);
+  return <AdminDashboard orders={orders} tiers={tiers} />;
 }

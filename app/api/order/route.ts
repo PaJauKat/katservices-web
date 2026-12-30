@@ -3,8 +3,14 @@ import { CHECKOUT, STORE } from "@/lib/config";
 import { services, formatIntPrice, initCatalog } from "@/lib/services";
 import { computeCartBreakdown } from "@/lib/pricing";
 import type { CartEntry } from "@/lib/types";
-import type { OrderItemSnapshot, OrderRecord } from "@/lib/review-types";
-import { readOrder, saveOrder } from "@/lib/reviews";
+import {
+  formatDiscountPercent,
+  type OrderItemSnapshot,
+} from "@/lib/review-types";
+import { createOrder, orderIdExists } from "@/lib/reviews";
+import { getSessionUser } from "@/lib/auth/session";
+import { getTierSummaryForUser, syncAccountUser } from "@/lib/users";
+import { computeDiscount } from "@/lib/loyalty";
 
 function genOrderId(): string {
   const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
@@ -16,7 +22,7 @@ function genOrderId(): string {
 async function genUniqueOrderId(): Promise<string> {
   for (let attempt = 0; attempt < 8; attempt++) {
     const id = genOrderId();
-    if (!(await readOrder(id))) return id;
+    if (!(await orderIdExists(id))) return id;
   }
   return genOrderId();
 }
@@ -32,8 +38,11 @@ export async function POST(req: Request) {
     await initCatalog();
     const body = (await req.json()) as OrderBody;
     const items = Array.isArray(body.items) ? body.items.slice(0, 50) : [];
-    const discord = (body.discord ?? "").trim().slice(0, 32);
-    const currency = (body.currency ?? "GP").toUpperCase();
+    const requestedDiscord = (body.discord ?? "")
+      .trim()
+      .replace(/^@+/, "")
+      .slice(0, 32);
+    const currency = (body.currency ?? "GP").toUpperCase().slice(0, 8);
 
     if (items.length === 0) {
       return NextResponse.json({ ok: false, error: "Cart is empty." }, { status: 400 });
@@ -49,7 +58,43 @@ export async function POST(req: Request) {
     }
 
     const breakdown = computeCartBreakdown(items);
-    const totalGP = breakdown.totalGP;
+    const subtotalGP = breakdown.totalGP;
+
+    // Optional signed-in account: applies the loyalty discount server-side and
+    // links the order so it shows up in the customer's purchase history.
+    const sessionUser = await getSessionUser();
+    let userId: string | null = null;
+    let accountDiscord = "";
+    let accountLabel: string | null = null;
+    let tierKey: string | null = null;
+    let tierName: string | null = null;
+    let discountBps = 0;
+
+    if (sessionUser) {
+      try {
+        const userRow = await syncAccountUser(sessionUser);
+        userId = userRow.id;
+        accountDiscord = userRow.discordUsername ?? "";
+        const parts = [
+          userRow.name ?? sessionUser.name,
+          userRow.email ?? sessionUser.email,
+        ].filter((p): p is string => Boolean(p && p.trim()));
+        accountLabel = parts.length > 0 ? parts.join(" · ") : null;
+
+        const tier = await getTierSummaryForUser(userRow.id);
+        tierKey = tier.current.key;
+        tierName = tier.current.name;
+        discountBps = tier.current.discountBps;
+      } catch (err) {
+        console.error(
+          "Failed to resolve account tier for order",
+          err instanceof Error ? err.message : err
+        );
+      }
+    }
+
+    const { discountGP, totalGP } = computeDiscount(subtotalGP, discountBps);
+    const discord = requestedDiscord || accountDiscord.slice(0, 32);
     const orderId = await genUniqueOrderId();
 
     const lines: string[] = [];
@@ -104,13 +149,22 @@ export async function POST(req: Request) {
       }
     }
 
+    const totalsLines: string[] = [`**Subtotal: ${formatIntPrice(subtotalGP)} GP**`];
+    if (discountBps > 0) {
+      totalsLines.push(
+        `**${tierName ?? "Loyalty"} discount (${formatDiscountPercent(discountBps)}):** -${formatIntPrice(discountGP)} GP`
+      );
+    }
+    totalsLines.push(`**Total: ${formatIntPrice(totalGP)} GP**`);
+
     const description = [
       `**Discord:** ${discord || "Not provided"}`,
+      `**Account:** ${accountLabel ?? "Guest checkout"}`,
       `**Display currency:** ${currency}`,
       "",
       ...lines,
       "",
-      `**Total: ${formatIntPrice(totalGP)} GP**`,
+      ...totalsLines,
     ].join("\n");
 
     const embed = {
@@ -146,27 +200,34 @@ export async function POST(req: Request) {
       );
     }
 
-    const order: OrderRecord = {
-      id: orderId,
-      createdAt: new Date().toISOString(),
-      discord,
-      currency,
-      items: snapshotItems,
-      totalGP,
-      status: "pending",
-      images: [],
-      review: null,
-    };
-
     try {
-      await saveOrder(order);
+      await createOrder({
+        id: orderId,
+        userId,
+        discord,
+        currency,
+        items: snapshotItems,
+        subtotalGP,
+        discountBps,
+        discountGP,
+        totalGP,
+        tierKey,
+      });
     } catch (err) {
       // El pedido ya llego a Discord: no hacemos fallar el checkout, pero
       // registramos el error para poder revisarlo en los logs.
       console.error("Failed to persist order", orderId, err);
     }
 
-    return NextResponse.json({ ok: true, orderId });
+    return NextResponse.json({
+      ok: true,
+      orderId,
+      subtotalGP,
+      discountBps,
+      discountGP,
+      totalGP,
+      tierKey,
+    });
   } catch (err) {
     console.error("Order processing failed", err);
     return NextResponse.json(

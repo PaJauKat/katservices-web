@@ -43,6 +43,8 @@ export default function Shell({ children }: { children: React.ReactNode }) {
               <Link href="/combat-achievements">Combat Achievements</Link>
               <Link href="/ca-tier-calculator">Calculadora CA</Link>
               <Link href="/#gear">Featured Gear</Link>
+              <Link href="/privacy">Privacy</Link>
+              <Link href="/terms">Terms</Link>
               <DiscordButton
                 className="footer-discord"
                 label={`Discord @${STORE.discord.username}`}

@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { requireAdmin } from "@/lib/admin-auth";
-import { isValidOrderId, readOrder, saveOrder } from "@/lib/reviews";
+import { deleteOrderImage, isValidOrderId, readOrder } from "@/lib/reviews";
 import { deleteFile } from "@/lib/storage";
 
 export async function DELETE(
@@ -25,8 +25,10 @@ export async function DELETE(
     return NextResponse.json({ ok: false, error: "Image not found." }, { status: 404 });
   }
 
-  order.images = order.images.filter((img) => img.id !== imageId);
-  await saveOrder(order);
+  const deleted = await deleteOrderImage(id, imageId);
+  if (!deleted) {
+    return NextResponse.json({ ok: false, error: "Image not found." }, { status: 404 });
+  }
   await deleteFile(image.pathname);
 
   return NextResponse.json({ ok: true });
