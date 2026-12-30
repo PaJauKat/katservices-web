@@ -38,13 +38,14 @@ export default async function SignInPage({
 }: {
   searchParams: Promise<{ error?: string; redirectTo?: string }>;
 }) {
-  const user = await getSessionUser();
-  if (user) redirect("/account");
-
   const params = await searchParams;
   const redirectTo = safeRedirectTo(
     typeof params.redirectTo === "string" ? params.redirectTo : undefined
   );
+
+  const user = await getSessionUser();
+  if (user) redirect(redirectTo);
+
   const initialError = mapAuthError(
     typeof params.error === "string" ? params.error : undefined
   );
