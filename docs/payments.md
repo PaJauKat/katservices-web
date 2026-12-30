@@ -102,7 +102,9 @@ Ya están integradas de forma server-side:
   `POST /api/payments/webhook/mercadopago`.
 - **PayPal Orders API**: `PAYPAL_CLIENT_ID`, `PAYPAL_CLIENT_SECRET` y
   `PAYPAL_ENV` (`sandbox` o `live`). Crea la orden en USD y captura en
-  `GET /api/payments/return/paypal`.
+  `GET /api/payments/return/paypal`. Por seguridad, en producción (`VERCEL_ENV=production`)
+  PayPal sandbox no se muestra; se requiere `PAYPAL_ENV=live` y credenciales de
+  una cuenta PayPal Business.
 
 Cuando hay credenciales de API configuradas, el checkout usa la API real y
 redirige a la pasarela; si no, cae al modo link/instrucciones de la sección

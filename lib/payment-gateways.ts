@@ -5,8 +5,14 @@ import { createHmac } from "node:crypto";
  * Las credenciales viven exclusivamente en variables de entorno.
  */
 
+function paypalEnv(): "live" | "sandbox" {
+  return (process.env.PAYPAL_ENV ?? "").trim().toLowerCase() === "live"
+    ? "live"
+    : "sandbox";
+}
+
 const PAYPAL_BASE =
-  (process.env.PAYPAL_ENV ?? "").trim().toLowerCase() === "live"
+  paypalEnv() === "live"
     ? "https://api-m.paypal.com"
     : "https://api-m.sandbox.paypal.com";
 
@@ -22,7 +28,16 @@ function env(name: string): string {
 }
 
 export function isPaypalApiConfigured(): boolean {
-  return Boolean(env("PAYPAL_CLIENT_ID") && env("PAYPAL_CLIENT_SECRET"));
+  if (!(env("PAYPAL_CLIENT_ID") && env("PAYPAL_CLIENT_SECRET"))) return false;
+  // Never offer sandbox PayPal to real customers in production. Sandbox works
+  // locally or in preview deployments; production requires live credentials.
+  if (
+    (process.env.VERCEL_ENV ?? "").trim() === "production" &&
+    paypalEnv() !== "live"
+  ) {
+    return false;
+  }
+  return true;
 }
 
 export function isMercadoPagoApiConfigured(): boolean {
