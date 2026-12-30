@@ -25,13 +25,13 @@ const steps = [
   },
   {
     step: "02",
-    title: "Send Discord Tag",
-    text: "Submit the order so I can message you directly on Discord.",
+    title: "Checkout",
+    text: "Continue as guest or sign in, then pick your payment method.",
   },
   {
     step: "03",
     title: "Pay & Get Boosted",
-    text: "Confirm payment, hand over access, and I'll complete the job.",
+    text: "Complete payment, hand over access, and I'll complete the job.",
   }
 ];
 

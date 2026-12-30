@@ -3,14 +3,27 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useShop } from "@/components/ShopProvider";
-import DiscordButton from "@/components/DiscordButton";
-import { formatCurrency } from "@/lib/exchange";
-import { STORE, discordProfileUrl } from "@/lib/config";
 import {
   formatDiscountPercent,
   formatGP,
   type AccountSummary,
 } from "@/lib/review-types";
+import type {
+  PaymentInstructions,
+  PaymentMethodId,
+  PaymentMethodOption,
+} from "@/lib/payment-types";
+
+export interface CompletedOrder {
+  orderId: string;
+  subtotalGP: number;
+  discountBps: number;
+  discountGP: number;
+  totalGP: number;
+  tierKey?: string | null;
+  payment: PaymentInstructions;
+  guest: boolean;
+}
 
 interface OrderResponse {
   ok: boolean;
@@ -21,6 +34,8 @@ interface OrderResponse {
   discountGP?: number;
   totalGP?: number;
   tierKey?: string | null;
+  payment?: PaymentInstructions;
+  guest?: boolean;
 }
 
 interface AccountResponse {
@@ -28,46 +43,71 @@ interface AccountResponse {
   account?: AccountSummary;
 }
 
+interface PaymentsResponse {
+  ok?: boolean;
+  methods?: PaymentMethodOption[];
+}
+
 interface CheckoutFormProps {
-  /** Se llama tras enviar el pedido con exito (se firma con el orderId). */
-  onOrderDone?: (orderId: string) => void;
+  /** Se llama tras enviar el pedido con exito. */
+  onOrderDone?: (order: CompletedOrder) => void;
 }
 
 export default function CheckoutForm({ onOrderDone }: CheckoutFormProps) {
-  const { cart, cartGroups, clearCart, cartTotalGP, currency, liveRates } = useShop();
+  const { cart, clearCart, cartTotalGP, currency } = useShop();
 
-  const [discord, setDiscord] = useState("");
-  const [status, setStatus] = useState<"idle" | "loading" | "done" | "error">("idle");
+  const [contact, setContact] = useState("");
+  const [status, setStatus] = useState<"idle" | "loading" | "error">("idle");
   const [statusMsg, setStatusMsg] = useState("");
-  const [orderId, setOrderId] = useState("");
   const [account, setAccount] = useState<AccountSummary | null>(null);
   const [accountChecked, setAccountChecked] = useState(false);
+  const [methods, setMethods] = useState<PaymentMethodOption[]>([]);
+  const [methodsLoaded, setMethodsLoaded] = useState(false);
+  const [methodId, setMethodId] = useState<PaymentMethodId>("osrsgp");
 
   useEffect(() => {
     let active = true;
-    fetch("/api/account/me", { cache: "no-store" })
-      .then(async (res) => {
+    Promise.allSettled([
+      fetch("/api/account/me", { cache: "no-store" }).then(async (res) => {
         if (!res.ok) return null;
         return (await res.json()) as AccountResponse;
-      })
-      .then((data) => {
-        if (!active || !data?.ok || !data.account) return;
-        setAccount(data.account);
-        const linkedDiscord = data.account.user.discordUsername;
-        if (linkedDiscord) {
-          setDiscord((prev) => prev || linkedDiscord);
-        }
-      })
-      .catch(() => {
-        /* guest checkout keeps working */
-      })
-      .finally(() => {
-        if (active) setAccountChecked(true);
-      });
+      }),
+      fetch("/api/payments", { cache: "no-store" }).then(async (res) => {
+        if (!res.ok) return null;
+        return (await res.json()) as PaymentsResponse;
+      }),
+    ]).then(([accountResult, methodsResult]) => {
+      if (!active) return;
+      if (
+        accountResult.status === "fulfilled" &&
+        accountResult.value?.ok &&
+        accountResult.value.account
+      ) {
+        setAccount(accountResult.value.account);
+      }
+      setAccountChecked(true);
+      if (
+        methodsResult.status === "fulfilled" &&
+        methodsResult.value?.ok &&
+        Array.isArray(methodsResult.value.methods)
+      ) {
+        setMethods(methodsResult.value.methods);
+      }
+      setMethodsLoaded(true);
+    });
     return () => {
       active = false;
     };
   }, []);
+
+  useEffect(() => {
+    if (!methodsLoaded || !accountChecked) return;
+    const allowed = methods.filter((m) => !m.requiresAccount || account);
+    if (allowed.length === 0) return;
+    if (!allowed.some((m) => m.id === methodId)) {
+      setMethodId(allowed[0].id);
+    }
+  }, [methodsLoaded, accountChecked, account, methods, methodId]);
 
   const tier = account?.tier.current ?? null;
   const discountBps = tier?.discountBps ?? 0;
@@ -78,192 +118,193 @@ export default function CheckoutForm({ onOrderDone }: CheckoutFormProps) {
   const estimatedTotalGP = cartTotalGP - estimatedDiscountGP;
 
   const submitOrder = async () => {
+    if (status === "loading") return;
     setStatus("loading");
     setStatusMsg("");
     try {
       const res = await fetch("/api/order", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ discord: discord.trim(), currency, items: cart }),
+        body: JSON.stringify({
+          contact: contact.trim(),
+          currency,
+          paymentMethod: methodId,
+          items: cart,
+        }),
       });
-      const data = (await res.json()) as OrderResponse;
-      if (data.ok) {
-        setStatus("done");
-        setOrderId(data.orderId ?? "");
-        const discountMsg =
-          data.discountGP && data.discountGP > 0
-            ? ` Loyalty discount of ${formatGP(data.discountGP)} GP was applied.`
-            : "";
-        setStatusMsg(
-          `Order sent!${discountMsg} We will message you on Discord to arrange payment in game.`
-        );
+      const data = (await res.json().catch(() => ({}))) as OrderResponse;
+      if (data.ok && data.orderId && data.payment) {
+        const completed: CompletedOrder = {
+          orderId: data.orderId,
+          subtotalGP: data.subtotalGP ?? cartTotalGP,
+          discountBps: data.discountBps ?? 0,
+          discountGP: data.discountGP ?? 0,
+          totalGP: data.totalGP ?? cartTotalGP,
+          tierKey: data.tierKey ?? null,
+          payment: data.payment,
+          guest: Boolean(data.guest),
+        };
         clearCart();
-        onOrderDone?.(data.orderId ?? "");
-      } else {
-        setStatus("error");
-        setStatusMsg(
-          data.error ??
-            "Could not send the order automatically. Please copy your cart and message us on Discord."
-        );
+        onOrderDone?.(completed);
+        return;
       }
+      setStatus("error");
+      setStatusMsg(data.error ?? "Could not place the order. Please try again.");
     } catch {
       setStatus("error");
-      setStatusMsg("Network error. Please copy your cart and message us on Discord.");
-    }
-  };
-
-  const copySummary = async () => {
-    const lines: string[] = [];
-    for (const g of cartGroups) {
-      if (g.chargeBase && !g.isGear) {
-        lines.push(`- Kill base [${g.key}]: ${formatCurrency(g.baseGP, "GP")}`);
-      }
-      for (const e of g.tasks) {
-        const meta = g.isGear
-          ? [e.option, e.content, e.note].filter(Boolean).join(" / ")
-          : [e.content, e.note].filter(Boolean).join(" / ");
-        const parts = meta ? ` [${meta}]` : "";
-        const incl = e.coveredBy ? " [incl. with " + e.coveredBy + "]" : "";
-        lines.push(
-          `- ${e.text}${parts}${incl} x${e.qty} — ${formatCurrency(e.effGP * e.qty, "GP")}`
-        );
-      }
-    }
-    const totalLine =
-      estimatedDiscountGP > 0
-        ? `Total: ${formatCurrency(estimatedTotalGP, currency, liveRates)} (${formatDiscountPercent(discountBps)} loyalty discount included)`
-        : `Total: ${formatCurrency(cartTotalGP, currency, liveRates)}`;
-    const text = [
-      "KatServices order request:",
-      ...lines,
-      totalLine,
-    ].join("\n");
-    try {
-      await navigator.clipboard.writeText(text);
-    } catch {
-      /* ignore */
+      setStatusMsg("Network error. Please try again.");
     }
   };
 
   return (
     <div className="checkout-card">
-      <h4 className="checkout-title">Request this order</h4>
-      <p className="rates-hint" style={{ marginBottom: 12 }}>
-        Payment is arranged in game in OSRS GP. Add your Discord username so we can
-        contact you directly.
-      </p>
-
-      {account && tier && (
-        <div
-          className="checkout-tier"
-          style={{
-            borderColor: /^#[0-9a-fA-F]{6}$/.test(tier.color)
-              ? `${tier.color}55`
-              : undefined,
-          }}
-        >
-          <div className="checkout-tier-top">
-            <span
-              className="checkout-tier-badge"
-              style={{
-                color: tier.color,
-                borderColor: /^#[0-9a-fA-F]{6}$/.test(tier.color)
-                  ? `${tier.color}66`
-                  : undefined,
-                backgroundColor: /^#[0-9a-fA-F]{6}$/.test(tier.color)
-                  ? `${tier.color}1f`
-                  : undefined,
-              }}
-            >
-              {tier.name}
-            </span>
-            {discountBps > 0 ? (
-              <span className="checkout-tier-off">
-                {formatDiscountPercent(discountBps)} off
-              </span>
-            ) : (
-              <span className="checkout-tier-off muted">Member</span>
-            )}
-          </div>
-
-          {discountBps > 0 ? (
-            <div className="checkout-tier-lines">
-              <div>
-                <span>Subtotal</span>
-                <span>{formatGP(cartTotalGP)} GP</span>
-              </div>
-              <div className="discount" style={{ color: tier.color }}>
-                <span>Loyalty discount</span>
-                <span>-{formatGP(estimatedDiscountGP)} GP</span>
-              </div>
-              <div className="total">
-                <span>Your total</span>
-                <span>{formatGP(estimatedTotalGP)} GP</span>
-              </div>
-            </div>
-          ) : account.tier.next ? (
-            <p className="checkout-tier-hint">
-              Spend <b>{formatGP(account.tier.gpToNext)} GP</b> more on completed
-              orders to reach {account.tier.next.name} (
-              {formatDiscountPercent(account.tier.next.discountBps)} off).
-            </p>
-          ) : null}
-
-          <Link href="/account" className="checkout-tier-link">
-            View account <span aria-hidden="true">→</span>
-          </Link>
-        </div>
-      )}
-
-      {accountChecked && !account && (
-        <div className="checkout-signin-hint">
-          <p>Sign in to track this order and unlock loyalty discounts.</p>
-          <Link href="/auth/sign-in?redirectTo=/cart">Sign in</Link>
-        </div>
-      )}
-
-      <div className="form-field">
-        <label className="field-label" htmlFor="discord">
-          Discord username (optional)
-        </label>
-        <input
-          id="discord"
-          className="text-input"
-          placeholder="pajau"
-          value={discord}
-          maxLength={32}
-          onChange={(e) => setDiscord(e.target.value)}
-        />
+      <div className="checkout-head">
+        <h4 className="checkout-title">Checkout</h4>
+        {account && tier ? (
+          <span
+            className="checkout-account-chip"
+            style={{
+              color: tier.color,
+              borderColor: /^#[0-9a-fA-F]{6}$/.test(tier.color)
+                ? `${tier.color}66`
+                : undefined,
+              backgroundColor: /^#[0-9a-fA-F]{6}$/.test(tier.color)
+                ? `${tier.color}1f`
+                : undefined,
+            }}
+          >
+            {tier.name}
+            {discountBps > 0 ? ` · ${formatDiscountPercent(discountBps)} off` : ""}
+          </span>
+        ) : accountChecked ? (
+          <span className="checkout-guest-chip">Guest checkout</span>
+        ) : null}
       </div>
 
-      <button
-        className="btn btn-primary"
-        style={{ width: "100%" }}
-        onClick={submitOrder}
-        disabled={status === "loading"}
-      >
-        {status === "loading" ? "Sending..." : "Send order to Discord"}
-      </button>
-      <button className="btn btn-secondary" style={{ width: "100%" }} onClick={copySummary}>
-        Copy summary
-      </button>
-
-      {status !== "idle" && (
-        <div className={`order-status ${status === "done" ? "success" : "error"}`}>
-          {statusMsg}
+      {account && tier ? (
+        <div className="checkout-account-row">
+          <span className="checkout-account-text">
+            {account.user.email ? `Signed in as ${account.user.email}` : "Signed in"}
+          </span>
+          <Link href="/account" className="checkout-tier-link">
+            Account <span aria-hidden="true">→</span>
+          </Link>
         </div>
-      )}
-      {status === "error" && (
-        <div style={{ marginTop: 10, width: "100%" }}>
-          <DiscordButton
-            className="btn btn-discord"
-            label={
-              discordProfileUrl
-                ? "Open Discord"
-                : `Copy @${STORE.discord.username} to contact`
-            }
+      ) : accountChecked ? (
+        <div className="checkout-guest-cta">
+          <span className="checkout-guest-cta-text">
+            <b>More payment methods?</b> Sign in for extra payment methods,
+            discounts and order history.
+          </span>
+          <Link
+            href="/auth/sign-in?redirectTo=/cart"
+            className="btn btn-secondary btn-sm"
+          >
+            Sign in / Create account
+          </Link>
+        </div>
+      ) : null}
+
+      <div className="pay-methods">
+        <div className="field-label">Payment method</div>
+        {!methodsLoaded ? (
+          <div className="pay-methods-loading">Loading…</div>
+        ) : methods.length === 0 ? (
+          <div className="order-status error">
+            No payment methods are configured.
+          </div>
+        ) : (
+          <div className="pay-methods-grid">
+            {methods.map((m) => {
+              const locked = m.requiresAccount && !account;
+              const selected = methodId === m.id;
+              if (locked) {
+                return (
+                  <Link
+                    key={m.id}
+                    href="/auth/sign-in?redirectTo=/cart"
+                    className="pay-method locked"
+                    title="Sign in to unlock"
+                  >
+                    <span className="pay-method-badge">{m.badge}</span>
+                    <span className="pay-method-text">
+                      <b>{m.label}</b>
+                      {m.hint && <small>{m.hint}</small>}
+                    </span>
+                    <span className="pay-method-lock">Account</span>
+                  </Link>
+                );
+              }
+              return (
+                <button
+                  type="button"
+                  key={m.id}
+                  className={`pay-method${selected ? " selected" : ""}`}
+                  onClick={() => setMethodId(m.id)}
+                  aria-pressed={selected}
+                >
+                  <span className="pay-method-badge">{m.badge}</span>
+                  <span className="pay-method-text">
+                    <b>{m.label}</b>
+                    {m.hint && <small>{m.hint}</small>}
+                  </span>
+                  {selected && (
+                    <span className="pay-method-check" aria-hidden="true">
+                      ✓
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      {accountChecked && !account && (
+        <div className="form-field">
+          <label className="field-label" htmlFor="contact">
+            Contact (optional)
+          </label>
+          <input
+            id="contact"
+            className="text-input"
+            placeholder="Email or username"
+            value={contact}
+            maxLength={120}
+            onChange={(e) => setContact(e.target.value)}
           />
         </div>
+      )}
+
+      {discountBps > 0 && (
+        <div className="checkout-total-lines">
+          <div>
+            <span>Subtotal</span>
+            <span>{formatGP(cartTotalGP)} GP</span>
+          </div>
+          <div className="discount" style={{ color: tier?.color }}>
+            <span>Loyalty discount</span>
+            <span>-{formatGP(estimatedDiscountGP)} GP</span>
+          </div>
+          <div className="total">
+            <span>Your total</span>
+            <span>{formatGP(estimatedTotalGP)} GP</span>
+          </div>
+        </div>
+      )}
+
+      <button
+        className="btn btn-primary checkout-submit"
+        onClick={submitOrder}
+        disabled={
+          status === "loading" || !methodsLoaded || methods.length === 0
+        }
+      >
+        {status === "loading" ? "Placing order..." : "Place order"}
+      </button>
+
+      {status === "error" && statusMsg && (
+        <div className="order-status error">{statusMsg}</div>
       )}
     </div>
   );

@@ -1,3 +1,5 @@
+import type { PaymentMethodId, PaymentStatus } from "@/lib/payment-types";
+
 export type OrderStatus = "pending" | "completed";
 
 export type ReviewStatus = "pending" | "approved" | "hidden";
@@ -41,6 +43,8 @@ export interface OrderRecord {
   createdAt: string;
   discord: string;
   currency: string;
+  paymentMethod: PaymentMethodId;
+  paymentStatus: PaymentStatus;
   items: OrderItemSnapshot[];
   /** Subtotal before the loyalty discount, in GP. */
   subtotalGP: number;

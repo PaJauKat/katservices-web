@@ -4,37 +4,87 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useShop } from "@/components/ShopProvider";
 import CartGroups from "@/components/CartGroups";
-import CheckoutForm from "@/components/CheckoutForm";
+import CheckoutForm, { type CompletedOrder } from "@/components/CheckoutForm";
 import CurrencySelector from "@/components/CurrencySelector";
 import { formatCurrency } from "@/lib/exchange";
+import { formatDiscountPercent } from "@/lib/review-types";
 import { groupTotalGP } from "@/lib/pricing";
 
 export default function CartPage() {
   const { cart, cartGroups, cartCount, cartTotalGP, currency, liveRates, ratesLive } =
     useShop();
 
-  const [doneOrderId, setDoneOrderId] = useState("");
+  const [completed, setCompleted] = useState<CompletedOrder | null>(null);
 
   useEffect(() => {
-    if (cart.length > 0) setDoneOrderId("");
+    if (cart.length > 0) setCompleted(null);
   }, [cart.length]);
 
-  if (doneOrderId) {
+  if (completed) {
+    const payment = completed.payment;
     return (
       <>
         <Link href="/" className="back-link">
           <span>←</span> Back to store
         </Link>
-        <div className="cart-page-done">
-          <div className="cart-empty-icon">🛒</div>
-          <h1 className="section-title">Order submitted!</h1>
+        <div className="cart-page-done checkout-success">
+          <div className="checkout-success-icon" aria-hidden="true">
+            ✓
+          </div>
+          <h1 className="section-title">Order placed!</h1>
           <p className="cart-page-done-text">
-            We will contact you on Discord shortly to arrange payment in game.
+            Order <b>#{completed.orderId}</b> ·{" "}
+            {formatCurrency(completed.totalGP, currency, liveRates)}
           </p>
-          {doneOrderId && <small className="text">{`Order #${doneOrderId}`}</small>}
-          <Link href="/" className="btn btn-primary">
-            <span>Back to store</span>
-            <span aria-hidden="true">→</span>
+
+          <div className="payment-panel">
+            <div className="payment-panel-head">
+              <span>Pay with {payment.label}</span>
+              {completed.guest && (
+                <span className="payment-panel-tag">Guest</span>
+              )}
+            </div>
+            <ul className="payment-lines">
+              {payment.lines.map((line, index) => (
+                <li key={index}>{line}</li>
+              ))}
+            </ul>
+            {payment.payUrl && (
+              <a
+                href={payment.payUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="btn btn-primary"
+              >
+                <span>{payment.payLabel ?? "Pay now"}</span>
+                <span aria-hidden="true">↗</span>
+              </a>
+            )}
+            <p className="payment-note">
+              We&apos;ll confirm your order once payment is received.
+            </p>
+          </div>
+
+          {completed.discountGP > 0 && (
+            <p className="checkout-success-discount">
+              {formatDiscountPercent(completed.discountBps)} loyalty discount
+              applied · -
+              {formatCurrency(completed.discountGP, currency, liveRates)}
+            </p>
+          )}
+
+          {completed.guest && (
+            <Link
+              href="/auth/sign-in?redirectTo=/account"
+              className="checkout-success-account"
+            >
+              Create an account to track your orders & unlock more payment
+              methods →
+            </Link>
+          )}
+
+          <Link href="/" className="btn btn-secondary">
+            Back to store
           </Link>
         </div>
       </>
@@ -70,14 +120,13 @@ export default function CartPage() {
       </Link>
 
       <div className="section-header">
-        <div className="header-badge">YOUR ORDER</div>
+        <div className="header-badge">CHECKOUT</div>
         <h1 className="section-title">
-          Cart <span className="highlight-red">details</span>
+          Your <span className="highlight-red">order</span>
         </h1>
         <p className="section-sub">
           {cartCount} {cartCount === 1 ? "item" : "items"} across{" "}
-          {cartGroups.length} {cartGroups.length === 1 ? "boss" : "bosses"}. Review the
-          breakdown below before sending your order.
+          {cartGroups.length} {cartGroups.length === 1 ? "group" : "groups"}
         </p>
       </div>
 
@@ -112,14 +161,16 @@ export default function CartPage() {
             </div>
             <div className="summary-total">
               <span>Total</span>
-              <span className="gold">{formatCurrency(cartTotalGP, currency, liveRates)}</span>
+              <span className="gold">
+                {formatCurrency(cartTotalGP, currency, liveRates)}
+              </span>
             </div>
           </div>
         </div>
       </div>
 
       <div className="cart-page-checkout">
-        <CheckoutForm onOrderDone={(id) => setDoneOrderId(id)} />
+        <CheckoutForm onOrderDone={setCompleted} />
       </div>
     </>
   );

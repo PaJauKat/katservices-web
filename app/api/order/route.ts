@@ -11,6 +11,12 @@ import { createOrder, orderIdExists } from "@/lib/reviews";
 import { getSessionUser } from "@/lib/auth/session";
 import { getTierSummaryForUser, syncAccountUser } from "@/lib/users";
 import { computeDiscount } from "@/lib/loyalty";
+import {
+  buildPaymentInstructions,
+  getPaymentMethodOption,
+  normalizeCurrency,
+} from "@/lib/payments";
+import { isPaymentMethodId } from "@/lib/payment-types";
 
 function genOrderId(): string {
   const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
@@ -28,8 +34,11 @@ async function genUniqueOrderId(): Promise<string> {
 }
 
 interface OrderBody {
+  contact?: string;
+  /** Legacy field name kept for backwards compatibility. */
   discord?: string;
   currency?: string;
+  paymentMethod?: string;
   items?: CartEntry[];
 }
 
@@ -38,11 +47,11 @@ export async function POST(req: Request) {
     await initCatalog();
     const body = (await req.json()) as OrderBody;
     const items = Array.isArray(body.items) ? body.items.slice(0, 50) : [];
-    const requestedDiscord = (body.discord ?? "")
+    const requestedContact = (body.contact ?? body.discord ?? "")
       .trim()
       .replace(/^@+/, "")
-      .slice(0, 32);
-    const currency = (body.currency ?? "GP").toUpperCase().slice(0, 8);
+      .slice(0, 120);
+    const currency = normalizeCurrency(body.currency);
 
     if (items.length === 0) {
       return NextResponse.json({ ok: false, error: "Cart is empty." }, { status: 400 });
@@ -57,12 +66,35 @@ export async function POST(req: Request) {
       }
     }
 
+    const requestedMethod = body.paymentMethod ?? "osrsgp";
+    if (!isPaymentMethodId(requestedMethod)) {
+      return NextResponse.json(
+        { ok: false, error: "Invalid payment method." },
+        { status: 400 }
+      );
+    }
+    const methodOption = getPaymentMethodOption(requestedMethod);
+    if (!methodOption) {
+      return NextResponse.json(
+        { ok: false, error: "That payment method is not available." },
+        { status: 400 }
+      );
+    }
+
     const breakdown = computeCartBreakdown(items);
     const subtotalGP = breakdown.totalGP;
 
     // Optional signed-in account: applies the loyalty discount server-side and
     // links the order so it shows up in the customer's purchase history.
     const sessionUser = await getSessionUser();
+
+    if (methodOption.requiresAccount && !sessionUser) {
+      return NextResponse.json(
+        { ok: false, error: "Sign in to use this payment method." },
+        { status: 401 }
+      );
+    }
+
     let userId: string | null = null;
     let accountDiscord = "";
     let accountLabel: string | null = null;
@@ -94,8 +126,14 @@ export async function POST(req: Request) {
     }
 
     const { discountGP, totalGP } = computeDiscount(subtotalGP, discountBps);
-    const discord = requestedDiscord || accountDiscord.slice(0, 32);
+    const contact = requestedContact || accountDiscord.slice(0, 120);
     const orderId = await genUniqueOrderId();
+
+    const payment = await buildPaymentInstructions(requestedMethod, {
+      orderId,
+      totalGP,
+      currency,
+    });
 
     const lines: string[] = [];
     const snapshotItems: OrderItemSnapshot[] = [];
@@ -158,8 +196,9 @@ export async function POST(req: Request) {
     totalsLines.push(`**Total: ${formatIntPrice(totalGP)} GP**`);
 
     const description = [
-      `**Discord:** ${discord || "Not provided"}`,
+      `**Contact:** ${contact || "Not provided"}`,
       `**Account:** ${accountLabel ?? "Guest checkout"}`,
+      `**Payment:** ${payment.label} (unpaid)`,
       `**Display currency:** ${currency}`,
       "",
       ...lines,
@@ -175,48 +214,37 @@ export async function POST(req: Request) {
       footer: { text: `${STORE.name} order system` },
     };
 
-    if (!CHECKOUT.discordWebhook) {
-      return NextResponse.json(
-        {
-          ok: false,
-          error:
-            "Automatic Discord delivery is not configured on this deployment (DISCORD_WEBHOOK_URL). Please copy your cart and message us on Discord to arrange the order.",
-          orderId,
-        },
-        { status: 500 }
-      );
-    }
-
-    const res = await fetch(CHECKOUT.discordWebhook, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ embeds: [embed] }),
+    // El pedido se guarda siempre; el aviso interno a Discord es best-effort.
+    await createOrder({
+      id: orderId,
+      userId,
+      discord: contact,
+      currency,
+      paymentMethod: requestedMethod,
+      paymentStatus: "unpaid",
+      items: snapshotItems,
+      subtotalGP,
+      discountBps,
+      discountGP,
+      totalGP,
+      tierKey,
     });
 
-    if (!res.ok) {
-      return NextResponse.json(
-        { ok: false, error: `Discord webhook failed (HTTP ${res.status}). Please copy your cart and message us manually.` },
-        { status: 502 }
-      );
-    }
-
-    try {
-      await createOrder({
-        id: orderId,
-        userId,
-        discord,
-        currency,
-        items: snapshotItems,
-        subtotalGP,
-        discountBps,
-        discountGP,
-        totalGP,
-        tierKey,
-      });
-    } catch (err) {
-      // El pedido ya llego a Discord: no hacemos fallar el checkout, pero
-      // registramos el error para poder revisarlo en los logs.
-      console.error("Failed to persist order", orderId, err);
+    if (CHECKOUT.discordWebhook) {
+      try {
+        const res = await fetch(CHECKOUT.discordWebhook, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ embeds: [embed] }),
+          signal: AbortSignal.timeout(8000),
+        });
+        if (!res.ok) {
+          console.error(`Discord webhook failed (HTTP ${res.status})`, orderId);
+        }
+      } catch (err) {
+        // El pedido ya esta guardado: no hacemos fallar el checkout.
+        console.error("Discord webhook request failed", orderId, err);
+      }
     }
 
     return NextResponse.json({
@@ -227,11 +255,13 @@ export async function POST(req: Request) {
       discountGP,
       totalGP,
       tierKey,
+      payment,
+      guest: !sessionUser,
     });
   } catch (err) {
     console.error("Order processing failed", err);
     return NextResponse.json(
-      { ok: false, error: "Could not process the order. Please try again or message us on Discord." },
+      { ok: false, error: "Could not process the order. Please try again." },
       { status: 500 }
     );
   }

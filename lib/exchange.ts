@@ -40,10 +40,10 @@ function parseRateFile(raw: string): LiveRates {
   return out;
 }
 
-export async function fetchLiveRates(): Promise<LiveRates> {
+export async function fetchLiveRates(timeoutMs = 5000): Promise<LiveRates> {
   try {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 5000);
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
     const res = await fetch(`${RATE_URL}?t=${Date.now()}`, {
       signal: controller.signal,
       cache: "no-store",

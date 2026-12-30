@@ -11,7 +11,7 @@ Migrations live in `drizzle/` and are applied with Drizzle Kit.
 | Table | Purpose |
 | --- | --- |
 | `public.users` | App profile linked 1:1 to `neon_auth.user.id` via `auth_user_id`; stores verified Discord username/ID. |
-| `public.orders` | Order, customer account link, GP subtotal, loyalty discount snapshot (`discount_bps`, `discount_gp`, `tier_key`), total, completion and private review token fields. |
+| `public.orders` | Order, customer account link, payment method/status, GP subtotal, loyalty discount snapshot (`discount_bps`, `discount_gp`, `tier_key`), total, completion and private review token fields. |
 | `public.order_items` | Immutable item snapshots per order. |
 | `public.order_images` | Photo metadata; binaries remain in Vercel Blob. |
 | `public.reviews` | One review per order (`rating`, `feedback`, `display_name`, `anonymous`, moderation status). |
@@ -142,7 +142,9 @@ Localhost is allowed for development.
 | `/account` | Signed-in (middleware) | Profile, tier progress, loyalty ladder, purchase history, review links. |
 | `/api/account/me` | Optional/401 | Account summary used by checkout for tier preview and prefill. |
 | `/api/auth/*` | Public | Neon Auth handler. |
-| `/api/order` | Optional | Guest or signed-in checkout; server-side discount snapshot and Discord embed. |
+| `/api/order` | Optional | Guest or signed-in checkout; payment method validation, server-side discount snapshot and best-effort Discord embed. |
+| `/api/payments` | Public | Enabled payment methods for the checkout (configured via env; see `docs/payments.md`). |
+| `/api/admin/orders/[id]/payment` | Admin | Mark an order as paid/unpaid. |
 | `/api/review/[token]` | Private token | Submit review for completed order. |
 | `/api/admin/orders/[id]/review` | Admin | Approve/hide/pending, edit rating/feedback/name/anonymity, delete review. |
 | `/api/admin/tiers/[key]` | Admin | Edit loyalty tier threshold, discount, name, description and active state. |

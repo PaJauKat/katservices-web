@@ -28,6 +28,11 @@ import type {
   ReviewStats,
   ReviewStatus,
 } from "@/lib/review-types";
+import {
+  isPaymentMethodId,
+  type PaymentMethodId,
+  type PaymentStatus,
+} from "@/lib/payment-types";
 
 export const ORDER_ID_RE = /^KAT-[A-Z0-9]{6}$/;
 
@@ -74,6 +79,10 @@ function mapOrder(
     createdAt: order.createdAt.toISOString(),
     discord: order.discord,
     currency: order.currency,
+    paymentMethod: isPaymentMethodId(order.paymentMethod)
+      ? order.paymentMethod
+      : "osrsgp",
+    paymentStatus: order.paymentStatus === "paid" ? "paid" : "unpaid",
     items: items.map((item) => ({
       name: item.name,
       meta: item.meta,
@@ -206,6 +215,8 @@ export interface CreateOrderInput {
   userId: string | null;
   discord: string;
   currency: string;
+  paymentMethod?: PaymentMethodId;
+  paymentStatus?: PaymentStatus;
   items: OrderItemSnapshot[];
   subtotalGP: number;
   discountBps: number;
@@ -226,6 +237,8 @@ export async function createOrder(
       userId: input.userId,
       discord: input.discord,
       currency: input.currency,
+      paymentMethod: input.paymentMethod ?? "osrsgp",
+      paymentStatus: input.paymentStatus ?? "unpaid",
       subtotalGp: input.subtotalGP,
       discountBps: input.discountBps,
       discountGp: input.discountGP,
@@ -550,6 +563,19 @@ export async function claimOrdersByDiscord(
     .where(and(isNull(orders.userId), or(...conditions)))
     .returning({ id: orders.id });
   return updated.map((row) => row.id);
+}
+
+export async function setOrderPaymentStatus(
+  orderId: string,
+  status: PaymentStatus
+): Promise<OrderRecord | null> {
+  if (!isValidOrderId(orderId)) return null;
+  const db = getDb();
+  await db
+    .update(orders)
+    .set({ paymentStatus: status, updatedAt: new Date() })
+    .where(eq(orders.id, orderId));
+  return readOrder(orderId);
 }
 
 export async function getUserLifetimeSpend(userId: string): Promise<number> {

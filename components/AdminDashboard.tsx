@@ -16,6 +16,10 @@ import {
   type OrderRecord,
   type ReviewStatus,
 } from "@/lib/review-types";
+import {
+  PAYMENT_METHOD_LABELS,
+  type PaymentStatus,
+} from "@/lib/payment-types";
 
 const MONTHS_ES = [
   "ene",
@@ -75,6 +79,7 @@ interface OrderCardProps {
   onReviewSave: (id: string, patch: AdminReviewPatch) => void | Promise<boolean>;
   onReviewDelete: (id: string) => void | Promise<void>;
   onCopy: (id: string, label: "link" | "msg", text: string) => void;
+  onPaymentStatus: (id: string, status: PaymentStatus) => void;
 }
 
 function statusLabel(status: ReviewStatus): string {
@@ -96,8 +101,12 @@ function OrderCard({
   onReviewSave,
   onReviewDelete,
   onCopy,
+  onPaymentStatus,
 }: OrderCardProps) {
   const completed = order.status === "completed";
+  const paid = order.paymentStatus === "paid";
+  const paymentMethodLabel =
+    PAYMENT_METHOD_LABELS[order.paymentMethod] ?? order.paymentMethod;
   const token = order.reviewToken || "";
   const fallbackLink = token ? `/review/${token}` : "";
   const fullLink = token ? `${origin}/review/${token}` : "";
@@ -116,6 +125,9 @@ function OrderCard({
             <span className={`admin-badge ${completed ? "completed" : "pending"}`}>
               {completed ? "Completado" : "Pendiente"}
             </span>
+            <span className={`admin-badge payment-${order.paymentStatus}`}>
+              {paid ? "Pagado" : "Pago pendiente"}
+            </span>
             {order.review && (
               <span className={`admin-badge review-${order.review.status}`}>
                 {statusLabel(order.review.status)}
@@ -125,8 +137,10 @@ function OrderCard({
           <div className="admin-order-meta">
             <span>{formatDate(order.createdAt)}</span>
             <span>
-              Discord:{" "}
-              <b>{order.discord ? `@${order.discord}` : "no indicado"}</b>
+              Contacto: <b>{order.discord || "no indicado"}</b>
+            </span>
+            <span>
+              Pago: <b>{paymentMethodLabel}</b>
             </span>
             <span>
               Cuenta:{" "}
@@ -194,6 +208,20 @@ function OrderCard({
               ? "Guardando..."
               : "Marcar como completado"}
           </button>
+          <button
+            type="button"
+            className="admin-btn"
+            onClick={() =>
+              onPaymentStatus(order.id, paid ? "unpaid" : "paid")
+            }
+            disabled={busy === `payment:${order.id}`}
+          >
+            {busy === `payment:${order.id}`
+              ? "Guardando..."
+              : paid
+                ? "Marcar pago pendiente"
+                : "Marcar como pagado"}
+          </button>
           <span className="admin-help">
             Al completarlo se genera un link privado de agradecimiento para el
             cliente.
@@ -201,6 +229,22 @@ function OrderCard({
         </div>
       ) : (
         <>
+          <div className="admin-order-actions" style={{ marginBottom: 14 }}>
+            <button
+              type="button"
+              className="admin-btn"
+              onClick={() =>
+                onPaymentStatus(order.id, paid ? "unpaid" : "paid")
+              }
+              disabled={busy === `payment:${order.id}`}
+            >
+              {busy === `payment:${order.id}`
+                ? "Guardando..."
+                : paid
+                  ? "Marcar pago pendiente"
+                  : "Marcar como pagado"}
+            </button>
+          </div>
           <div className="admin-section">
             <div className="admin-section-title">Link de feedback</div>
             {token ? (
@@ -592,6 +636,36 @@ export default function AdminDashboard({
     }
   };
 
+  const updatePaymentStatus = async (
+    orderId: string,
+    status: PaymentStatus
+  ) => {
+    setBusy(`payment:${orderId}`);
+    clearError(orderId);
+    try {
+      const res = await fetch(`/api/admin/orders/${orderId}/payment`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status }),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        error?: string;
+      };
+      if (!res.ok || !data.ok) {
+        throw new Error(data.error ?? "No se pudo actualizar el pago.");
+      }
+      router.refresh();
+    } catch (err) {
+      setError(
+        orderId,
+        err instanceof Error ? err.message : "Error inesperado."
+      );
+    } finally {
+      setBusy(null);
+    }
+  };
+
   const copyText = async (
     orderId: string,
     label: "link" | "msg",
@@ -716,6 +790,7 @@ export default function AdminDashboard({
               onReviewSave={saveReview}
               onReviewDelete={deleteReview}
               onCopy={copyText}
+              onPaymentStatus={updatePaymentStatus}
             />
           ))}
         </div>

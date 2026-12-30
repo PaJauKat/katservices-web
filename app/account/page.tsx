@@ -16,6 +16,7 @@ import {
   type OrderStatus,
   type ReviewStatus,
 } from "@/lib/review-types";
+import { PAYMENT_METHOD_LABELS } from "@/lib/payment-types";
 
 export const dynamic = "force-dynamic";
 
@@ -65,6 +66,9 @@ function OrderCard({
   );
   const review = order.review;
   const hasDiscount = order.discountBps > 0 && order.discountGP > 0;
+  const paid = order.paymentStatus === "paid";
+  const paymentMethodLabel =
+    PAYMENT_METHOD_LABELS[order.paymentMethod] ?? order.paymentMethod;
 
   return (
     <article className="account-order-card">
@@ -122,16 +126,25 @@ function OrderCard({
           </>
         )}
         <div className="account-order-total-line strong">
-          <span>Total paid</span>
+          <span>Total</span>
           <span>{formatGP(order.totalGP)} GP</span>
         </div>
+      </div>
+
+      <div className="account-order-payment">
+        <span>Payment</span>
+        <span>
+          <b>{paymentMethodLabel}</b> · {paid ? "Paid" : "Pending"}
+        </span>
       </div>
 
       <footer className="account-order-foot">
         {!completed && (
           <p className="account-order-note">
-            We&apos;ll contact you on Discord to arrange payment in game. This
-            order counts toward your lifetime spend once completed.
+            {paid
+              ? "Payment received. We'll get started on your order."
+              : "We'll confirm your order once payment is received."}{" "}
+            This order counts toward your lifetime spend once completed.
           </p>
         )}
 
@@ -174,10 +187,7 @@ function OrderCard({
         )}
 
         {completed && !review && !tokenValid && (
-          <p className="account-order-note">
-            Your order is complete. Message us on Discord if you&apos;d like to
-            leave feedback.
-          </p>
+          <p className="account-order-note">Your order is complete.</p>
         )}
       </footer>
     </article>

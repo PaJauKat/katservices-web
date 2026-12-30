@@ -49,6 +49,8 @@ export const orders = pgTable(
     }),
     discord: text("discord").notNull().default(""),
     currency: text("currency").notNull().default("GP"),
+    paymentMethod: text("payment_method").notNull().default("osrsgp"),
+    paymentStatus: text("payment_status").notNull().default("unpaid"),
     subtotalGp: bigint("subtotal_gp", { mode: "number" }).notNull(),
     discountBps: integer("discount_bps").notNull().default(0),
     discountGp: bigint("discount_gp", { mode: "number" }).notNull().default(0),
