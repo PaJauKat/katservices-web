@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import AccountSignOut from "@/components/AccountSignOut";
 import AccountDiscordSync from "@/components/AccountDiscordSync";
 import Stars from "@/components/Stars";
+import TierShowcase from "@/components/TierShowcase";
 import { STORE } from "@/lib/config";
 import { getSessionUser } from "@/lib/auth/session";
 import { listUserOrders } from "@/lib/reviews";
@@ -14,7 +15,6 @@ import {
   type OrderRecord,
   type OrderStatus,
   type ReviewStatus,
-  type TierSummary,
 } from "@/lib/review-types";
 
 export const dynamic = "force-dynamic";
@@ -37,10 +37,6 @@ function formatDate(iso: string): string {
   } catch {
     return iso.slice(0, 10);
   }
-}
-
-function withAlpha(hex: string, alpha: string): string {
-  return /^#[0-9a-fA-F]{6}$/.test(hex) ? `${hex}${alpha}` : hex;
 }
 
 function statusLabel(status: OrderStatus): string {
@@ -188,96 +184,6 @@ function OrderCard({
   );
 }
 
-function TierCard({ tier }: { tier: TierSummary }) {
-  const color = tier.current.color;
-  return (
-    <section
-      className="account-card account-tier-card"
-      style={{ borderColor: withAlpha(color, "44") }}
-    >
-      <div className="account-card-head">
-        <span className="account-card-kicker">LOYALTY TIER</span>
-        <span
-          className="account-tier-name"
-          style={{
-            color,
-            backgroundColor: withAlpha(color, "1f"),
-            borderColor: withAlpha(color, "55"),
-          }}
-        >
-          {tier.current.name}
-        </span>
-      </div>
-      <div className="account-tier-discount">
-        {tier.current.discountBps > 0
-          ? `${formatDiscountPercent(tier.current.discountBps)} off every order`
-          : "No discount yet"}
-      </div>
-      <p className="account-tier-desc">
-        {tier.current.description ||
-          "Your tier is based on your lifetime spend on completed orders."}
-      </p>
-
-      <div className="account-tier-stats">
-        <div>
-          <span className="account-tier-stat-label">Lifetime spend</span>
-          <span className="account-tier-stat-value">
-            {formatGP(tier.lifetimeGP)} GP
-          </span>
-        </div>
-        {tier.next ? (
-          <div>
-            <span className="account-tier-stat-label">Next tier</span>
-            <span className="account-tier-stat-value">
-              {tier.next.name} · {formatDiscountPercent(tier.next.discountBps)}
-            </span>
-          </div>
-        ) : (
-          <div>
-            <span className="account-tier-stat-label">Status</span>
-            <span className="account-tier-stat-value">Top tier unlocked</span>
-          </div>
-        )}
-      </div>
-
-      {tier.next ? (
-        <>
-          <div className="account-tier-progress">
-            <div
-              className="account-tier-progress-fill"
-              style={{
-                width: `${tier.progressPercent}%`,
-                backgroundColor: color,
-              }}
-            />
-          </div>
-          <p className="account-tier-progress-text">
-            <strong>{formatGP(tier.gpToNext)} GP</strong> more to reach{" "}
-            {tier.next.name} ({formatDiscountPercent(tier.next.discountBps)} off)
-          </p>
-        </>
-      ) : (
-        <>
-          <div className="account-tier-progress">
-            <div
-              className="account-tier-progress-fill"
-              style={{ width: "100%", backgroundColor: color }}
-            />
-          </div>
-          <p className="account-tier-progress-text">
-            You unlocked the highest loyalty tier. Thank you for your support!
-          </p>
-        </>
-      )}
-
-      <p className="account-tier-foot">
-        Lifetime spend counts completed orders only. Your discount is applied
-        automatically at checkout.
-      </p>
-    </section>
-  );
-}
-
 export default async function AccountPage() {
   const sessionUser = await getSessionUser();
   if (!sessionUser) redirect("/auth/sign-in?redirectTo=/account");
@@ -289,7 +195,6 @@ export default async function AccountPage() {
   const displayName = user.name || user.email?.split("@")[0] || "Player";
   const firstName = displayName.split(/\s+/)[0];
   const initial = displayName.slice(0, 1).toUpperCase();
-  const activeTiers = tiers.filter((t) => t.active);
   const completedOrders = orders.filter((o) => o.status === "completed").length;
 
   return (
@@ -312,124 +217,72 @@ export default async function AccountPage() {
         </div>
       </div>
 
-      <div className="account-grid">
-        <section className="account-card account-profile-card">
-          <div className="account-profile-top">
-            {user.image ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img
-                src={user.image}
-                alt=""
-                className="account-avatar account-avatar-img"
-                referrerPolicy="no-referrer"
-              />
-            ) : (
-              <span className="account-avatar" aria-hidden="true">
-                {initial}
-              </span>
-            )}
-            <div className="account-profile-info">
-              <h2 className="account-profile-name">{displayName}</h2>
-              {user.email && (
-                <p className="account-profile-email">{user.email}</p>
-              )}
-              <p className="account-profile-since">
-                Member since {formatDate(user.createdAt)}
-              </p>
-            </div>
-          </div>
-
-          <div className="account-profile-details">
-            <div className="account-profile-row">
-              <span className="account-profile-label">Discord</span>
-              {user.discordUsername ? (
-                <span className="account-profile-value linked">
-                  @{user.discordUsername} · linked
-                </span>
-              ) : user.discordLinked ? (
-                <span className="account-profile-value linked">
-                  Linked
-                </span>
-              ) : (
-                <span className="account-profile-value muted">
-                  Not linked yet
-                </span>
-              )}
-            </div>
-            <div className="account-profile-row">
-              <span className="account-profile-label">Completed orders</span>
-              <span className="account-profile-value">{completedOrders}</span>
-            </div>
-            <div className="account-profile-row">
-              <span className="account-profile-label">Total orders</span>
-              <span className="account-profile-value">{orders.length}</span>
-            </div>
-          </div>
-
-          {!user.discordLinked && (
-            <p className="account-profile-hint">
-              Signing in with Discord verifies your username and automatically
-              links any past guest orders placed with it.
-            </p>
+      <section className="account-card account-profile-card">
+        <div className="account-profile-top">
+          {user.image ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={user.image}
+              alt=""
+              className="account-avatar account-avatar-img"
+              referrerPolicy="no-referrer"
+            />
+          ) : (
+            <span className="account-avatar" aria-hidden="true">
+              {initial}
+            </span>
           )}
-
+          <div className="account-profile-info">
+            <h2 className="account-profile-name">{displayName}</h2>
+            {user.email && (
+              <p className="account-profile-email">{user.email}</p>
+            )}
+            <p className="account-profile-since">
+              Member since {formatDate(user.createdAt)}
+            </p>
+          </div>
           <div className="account-profile-actions">
             <Link href="/cart" className="btn btn-primary btn-sm">
               Open cart
             </Link>
             <AccountSignOut />
           </div>
-        </section>
+        </div>
 
-        <TierCard tier={tier} />
-      </div>
+        <div className="account-profile-details">
+          <div className="account-profile-row">
+            <span className="account-profile-label">Discord</span>
+            {user.discordUsername ? (
+              <span className="account-profile-value linked">
+                @{user.discordUsername} · linked
+              </span>
+            ) : user.discordLinked ? (
+              <span className="account-profile-value linked">Linked</span>
+            ) : (
+              <span className="account-profile-value muted">
+                Not linked yet
+              </span>
+            )}
+          </div>
+          <div className="account-profile-row">
+            <span className="account-profile-label">Completed orders</span>
+            <span className="account-profile-value">{completedOrders}</span>
+          </div>
+          <div className="account-profile-row">
+            <span className="account-profile-label">Total orders</span>
+            <span className="account-profile-value">{orders.length}</span>
+          </div>
+        </div>
 
-      {activeTiers.length > 1 && (
-        <section className="account-tiers-ladder-wrap">
-          <div className="account-section-head">
-            <div>
-              <span className="account-card-kicker">REWARDS</span>
-              <h2 className="account-section-title">Loyalty tiers</h2>
-            </div>
-            <p className="account-section-sub">
-              Based on lifetime GP spent on completed orders.
-            </p>
-          </div>
-          <div className="account-tier-ladder">
-            {activeTiers.map((t) => {
-              const isCurrent = t.key === tier.current.key;
-              return (
-                <div
-                  key={t.key}
-                  className={`account-tier-step${isCurrent ? " current" : ""}`}
-                  style={{
-                    borderColor: withAlpha(t.color, isCurrent ? "88" : "33"),
-                    backgroundColor: withAlpha(t.color, isCurrent ? "18" : "08"),
-                  }}
-                >
-                  <div className="account-tier-step-top">
-                    <span
-                      className="account-tier-step-name"
-                      style={{ color: t.color }}
-                    >
-                      {t.name}
-                    </span>
-                    {isCurrent && (
-                      <span className="account-tier-step-badge">Your tier</span>
-                    )}
-                  </div>
-                  <span className="account-tier-step-discount">
-                    {formatDiscountPercent(t.discountBps)} off
-                  </span>
-                  <span className="account-tier-step-min">
-                    from {formatGP(t.minLifetimeGp)} GP
-                  </span>
-                </div>
-              );
-            })}
-          </div>
-        </section>
-      )}
+        {!user.discordLinked && (
+          <p className="account-profile-hint">
+            Signing in with Discord verifies your username and automatically
+            links any past guest orders placed with it.
+          </p>
+        )}
+      </section>
+
+      <TierShowcase tier={tier} tiers={tiers} />
 
       <section className="account-orders-section">
         <div className="account-section-head">
