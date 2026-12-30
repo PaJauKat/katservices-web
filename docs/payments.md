@@ -32,6 +32,18 @@ a iniciar sesión / crear cuenta.
 ## Variables de entorno
 
 ```bash
+# URL pública y email de respaldo para pasarelas
+APP_URL=https://services.pajau.cl
+PAYMENT_CONTACT_EMAIL=
+
+# Flow / Mercado Pago / PayPal API
+FLOW_API_KEY=
+FLOW_SECRET_KEY=
+MERCADOPAGO_ACCESS_TOKEN=
+PAYPAL_CLIENT_ID=
+PAYPAL_CLIENT_SECRET=
+PAYPAL_ENV=sandbox
+
 # OSRS GP
 PAYMENT_OSRS_RSN=            # opcional: RSN que se muestra para el trade
 
@@ -78,18 +90,27 @@ pago (`PAYMENT_PAYPAL_LINK`, `PAYMENT_MERCADOPAGO_LINK`,
 Los montos fiat usan las tasas en vivo de `kat-data` (con fallback a las tasas
 de `lib/exchange.ts`).
 
-## Pasarelas con API (siguiente paso)
+## Pasarelas con API (cobro automático)
 
-El flujo actual usa links de pago/instrucciones configurables, lo que permite
-cobrar con PayPal.me, links de Mercado Pago, Flow, Binance Pay o wallets crypto
-sin credenciales de API. Si más adelante quieres cobro automático:
+Ya están integradas de forma server-side:
 
-1. Implementa la creación de la orden en el proveedor dentro de
-   `buildPaymentInstructions()` en `lib/payments.ts` y devuelve su URL de pago
-   en `payUrl` (el checkout ya redirige ahí).
-2. Agrega un webhook/return route que verifique la firma del proveedor y llame a
-   `setOrderPaymentStatus(orderId, "paid")` en `lib/reviews.ts`.
-3. Guarda credenciales solo en variables de entorno del servidor.
+- **Flow Chile**: `FLOW_API_KEY` + `FLOW_SECRET_KEY`. Crea el pago con
+  `payment/create` y confirma por `payment/getStatus` en el retorno y en
+  `POST /api/payments/webhook/flow`.
+- **Mercado Pago Checkout Pro**: `MERCADOPAGO_ACCESS_TOKEN`. Crea la preferencia
+  en CLP y confirma por `GET /api/payments/return/mercadopago` y
+  `POST /api/payments/webhook/mercadopago`.
+- **PayPal Orders API**: `PAYPAL_CLIENT_ID`, `PAYPAL_CLIENT_SECRET` y
+  `PAYPAL_ENV` (`sandbox` o `live`). Crea la orden en USD y captura en
+  `GET /api/payments/return/paypal`.
+
+Cuando hay credenciales de API configuradas, el checkout usa la API real y
+redirige a la pasarela; si no, cae al modo link/instrucciones de la sección
+anterior. El estado de pago queda en `/order/[id]` (pública, sin datos de
+contacto) y el admin puede corregirlo manualmente si hace falta.
+
+Los links de pago/instrucciones configurables siguen disponibles para Binance
+Pay, crypto y transferencia bancaria (o como respaldo de las pasarelas).
 
 ## Admin
 

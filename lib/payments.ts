@@ -11,6 +11,14 @@ import {
   type PaymentMethodId,
   type PaymentMethodOption,
 } from "@/lib/payment-types";
+import {
+  createFlowPayment,
+  createMercadoPagoPreference,
+  createPaypalOrder,
+  isFlowApiConfigured,
+  isMercadoPagoApiConfigured,
+  isPaypalApiConfigured,
+} from "@/lib/payment-gateways";
 
 /**
  * Registro de metodos de pago.
@@ -82,14 +90,18 @@ function methodConfigs(): Record<PaymentMethodId, MethodMeta> {
       badge: "PP",
       requiresAccount: !envFlag("PAYMENT_PAYPAL_GUEST"),
       configured: Boolean(
-        env("PAYMENT_PAYPAL_LINK") || env("PAYMENT_PAYPAL_ME")
+        isPaypalApiConfigured() ||
+          env("PAYMENT_PAYPAL_LINK") ||
+          env("PAYMENT_PAYPAL_ME")
       ),
     },
     mercadopago: {
       hint: null,
       badge: "MP",
       requiresAccount: !envFlag("PAYMENT_MERCADOPAGO_GUEST"),
-      configured: Boolean(env("PAYMENT_MERCADOPAGO_LINK")),
+      configured: Boolean(
+        isMercadoPagoApiConfigured() || env("PAYMENT_MERCADOPAGO_LINK")
+      ),
     },
     binance: {
       hint: null,
@@ -103,7 +115,9 @@ function methodConfigs(): Record<PaymentMethodId, MethodMeta> {
       hint: null,
       badge: "FLOW",
       requiresAccount: !envFlag("PAYMENT_FLOW_GUEST"),
-      configured: Boolean(env("PAYMENT_FLOW_LINK")),
+      configured: Boolean(
+        isFlowApiConfigured() || env("PAYMENT_FLOW_LINK")
+      ),
     },
   };
 }
@@ -135,6 +149,18 @@ export interface PaymentContext {
   orderId: string;
   totalGP: number;
   currency: CurrencyCode;
+  origin?: string;
+  email?: string;
+}
+
+export function defaultOrigin(): string {
+  return (process.env.APP_URL ?? "https://services.pajau.cl")
+    .trim()
+    .replace(/\/+$/, "");
+}
+
+export function defaultPaymentEmail(): string {
+  return env("PAYMENT_CONTACT_EMAIL") || "orders@services.pajau.cl";
 }
 
 function buildPlaceholderValues(
@@ -224,6 +250,8 @@ export async function buildPaymentInstructions(
   const live = await fetchLiveRates(2000);
   const values = buildPlaceholderValues(ctx, live);
   const label = PAYMENT_METHOD_LABELS[methodId];
+  const origin = (ctx.origin || defaultOrigin()).replace(/\/+$/, "");
+  const email = ctx.email || defaultPaymentEmail();
 
   let lines: string[] = [];
   let payUrl: string | null = null;
@@ -271,23 +299,35 @@ export async function buildPaymentInstructions(
 
     case "paypal": {
       lines.push(`Pay ${values.fiatFormatted}.`);
-      const link = env("PAYMENT_PAYPAL_LINK");
-      if (link) {
-        payUrl = safeHttpUrl(fillPlaceholders(link, values, true));
+      if (isPaypalApiConfigured()) {
+        payUrl = await createPaypalOrder({
+          orderId: values.orderId,
+          amountUSD: values.amountUSD,
+          origin,
+        });
+        if (!payUrl) {
+          throw new Error("Could not create PayPal payment.");
+        }
         payLabel = "Pay with PayPal";
       } else {
-        const handle = env("PAYMENT_PAYPAL_ME")
-          .replace(/^@+/, "")
-          .replace(/^https?:\/\/(www\.)?paypal\.me\//i, "")
-          .replace(/\/+$/, "");
-        if (handle) {
-          const payCurrency = ctx.currency === "EUR" ? "EUR" : "USD";
-          const amount =
-            payCurrency === "EUR" ? values.amountEUR : values.amountUSD;
-          payUrl = safeHttpUrl(
-            `https://paypal.me/${encodeURIComponent(handle)}/${amount}${payCurrency}`
-          );
+        const link = env("PAYMENT_PAYPAL_LINK");
+        if (link) {
+          payUrl = safeHttpUrl(fillPlaceholders(link, values, true));
           payLabel = "Pay with PayPal";
+        } else {
+          const handle = env("PAYMENT_PAYPAL_ME")
+            .replace(/^@+/, "")
+            .replace(/^https?:\/\/(www\.)?paypal\.me\//i, "")
+            .replace(/\/+$/, "");
+          if (handle) {
+            const payCurrency = ctx.currency === "EUR" ? "EUR" : "USD";
+            const amount =
+              payCurrency === "EUR" ? values.amountEUR : values.amountUSD;
+            payUrl = safeHttpUrl(
+              `https://paypal.me/${encodeURIComponent(handle)}/${amount}${payCurrency}`
+            );
+            payLabel = "Pay with PayPal";
+          }
         }
       }
       lines.push(`Reference: #${values.orderId}`);
@@ -296,10 +336,23 @@ export async function buildPaymentInstructions(
 
     case "mercadopago": {
       lines.push(`Pay ${values.fiatFormatted}.`);
-      const link = env("PAYMENT_MERCADOPAGO_LINK");
-      if (link) {
-        payUrl = safeHttpUrl(fillPlaceholders(link, values, true));
+      if (isMercadoPagoApiConfigured()) {
+        payUrl = await createMercadoPagoPreference({
+          orderId: values.orderId,
+          amountCLP: values.amountCLP,
+          origin,
+          email,
+        });
+        if (!payUrl) {
+          throw new Error("Could not create Mercado Pago payment.");
+        }
         payLabel = "Pay with Mercado Pago";
+      } else {
+        const link = env("PAYMENT_MERCADOPAGO_LINK");
+        if (link) {
+          payUrl = safeHttpUrl(fillPlaceholders(link, values, true));
+          payLabel = "Pay with Mercado Pago";
+        }
       }
       lines.push(`Reference: #${values.orderId}`);
       break;
@@ -324,10 +377,23 @@ export async function buildPaymentInstructions(
 
     case "flow": {
       lines.push(`Pay ${values.fiatFormatted}.`);
-      const link = env("PAYMENT_FLOW_LINK");
-      if (link) {
-        payUrl = safeHttpUrl(fillPlaceholders(link, values, true));
+      if (isFlowApiConfigured()) {
+        payUrl = await createFlowPayment({
+          orderId: values.orderId,
+          amountCLP: values.amountCLP,
+          origin,
+          email,
+        });
+        if (!payUrl) {
+          throw new Error("Could not create Flow payment.");
+        }
         payLabel = "Pay with Flow";
+      } else {
+        const link = env("PAYMENT_FLOW_LINK");
+        if (link) {
+          payUrl = safeHttpUrl(fillPlaceholders(link, values, true));
+          payLabel = "Pay with Flow";
+        }
       }
       lines.push(`Reference: #${values.orderId}`);
       break;

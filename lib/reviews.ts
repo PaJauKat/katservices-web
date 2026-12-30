@@ -83,6 +83,7 @@ function mapOrder(
       ? order.paymentMethod
       : "osrsgp",
     paymentStatus: order.paymentStatus === "paid" ? "paid" : "unpaid",
+    paymentUrl: order.paymentUrl ?? null,
     items: items.map((item) => ({
       name: item.name,
       meta: item.meta,
@@ -217,6 +218,7 @@ export interface CreateOrderInput {
   currency: string;
   paymentMethod?: PaymentMethodId;
   paymentStatus?: PaymentStatus;
+  paymentUrl?: string | null;
   items: OrderItemSnapshot[];
   subtotalGP: number;
   discountBps: number;
@@ -239,6 +241,7 @@ export async function createOrder(
       currency: input.currency,
       paymentMethod: input.paymentMethod ?? "osrsgp",
       paymentStatus: input.paymentStatus ?? "unpaid",
+      paymentUrl: input.paymentUrl ?? null,
       subtotalGp: input.subtotalGP,
       discountBps: input.discountBps,
       discountGp: input.discountGP,

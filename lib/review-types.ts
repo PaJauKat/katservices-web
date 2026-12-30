@@ -45,6 +45,7 @@ export interface OrderRecord {
   currency: string;
   paymentMethod: PaymentMethodId;
   paymentStatus: PaymentStatus;
+  paymentUrl?: string | null;
   items: OrderItemSnapshot[];
   /** Subtotal before the loyalty discount, in GP. */
   subtotalGP: number;

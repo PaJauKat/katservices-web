@@ -13,6 +13,7 @@ import { getTierSummaryForUser, syncAccountUser } from "@/lib/users";
 import { computeDiscount } from "@/lib/loyalty";
 import {
   buildPaymentInstructions,
+  defaultPaymentEmail,
   getPaymentMethodOption,
   normalizeCurrency,
 } from "@/lib/payments";
@@ -97,6 +98,7 @@ export async function POST(req: Request) {
 
     let userId: string | null = null;
     let accountDiscord = "";
+    let accountEmail = "";
     let accountLabel: string | null = null;
     let tierKey: string | null = null;
     let tierName: string | null = null;
@@ -107,6 +109,7 @@ export async function POST(req: Request) {
         const userRow = await syncAccountUser(sessionUser);
         userId = userRow.id;
         accountDiscord = userRow.discordUsername ?? "";
+        accountEmail = userRow.email ?? sessionUser.email ?? "";
         const parts = [
           userRow.name ?? sessionUser.name,
           userRow.email ?? sessionUser.email,
@@ -129,10 +132,18 @@ export async function POST(req: Request) {
     const contact = requestedContact || accountDiscord.slice(0, 120);
     const orderId = await genUniqueOrderId();
 
+    const origin =
+      (process.env.APP_URL ?? "").trim().replace(/\/+$/, "") ||
+      new URL(req.url).origin;
+    const contactEmail = accountEmail ||
+      (requestedContact.includes("@") ? requestedContact : "") ||
+      defaultPaymentEmail();
     const payment = await buildPaymentInstructions(requestedMethod, {
       orderId,
       totalGP,
       currency,
+      origin,
+      email: contactEmail,
     });
 
     const lines: string[] = [];
@@ -222,6 +233,7 @@ export async function POST(req: Request) {
       currency,
       paymentMethod: requestedMethod,
       paymentStatus: "unpaid",
+      paymentUrl: payment.payUrl,
       items: snapshotItems,
       subtotalGP,
       discountBps,
@@ -260,9 +272,10 @@ export async function POST(req: Request) {
     });
   } catch (err) {
     console.error("Order processing failed", err);
-    return NextResponse.json(
-      { ok: false, error: "Could not process the order. Please try again." },
-      { status: 500 }
-    );
+    const message =
+      err instanceof Error && /Could not create .* payment/.test(err.message)
+        ? "Could not start the payment. Please try again."
+        : "Could not process the order. Please try again.";
+    return NextResponse.json({ ok: false, error: message }, { status: 500 });
   }
 }
