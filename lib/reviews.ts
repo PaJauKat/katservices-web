@@ -6,6 +6,7 @@ import {
   eq,
   inArray,
   isNull,
+  ne,
   or,
   sql,
   type SQL,
@@ -33,6 +34,7 @@ import {
   type PaymentMethodId,
   type PaymentStatus,
 } from "@/lib/payment-types";
+import { isFiatCurrency } from "@/lib/exchange";
 
 export const ORDER_ID_RE = /^KAT-[A-Z0-9]{6}$/;
 
@@ -67,6 +69,11 @@ function mapReview(row: ReviewRow): ReviewRecord {
   };
 }
 
+function mapOrderStatus(value: string): OrderStatus {
+  if (value === "completed" || value === "cancelled") return value;
+  return "pending";
+}
+
 function mapOrder(
   row: JoinedOrderRow,
   items: OrderItemRow[],
@@ -81,9 +88,14 @@ function mapOrder(
     currency: order.currency,
     paymentMethod: isPaymentMethodId(order.paymentMethod)
       ? order.paymentMethod
-      : "osrsgp",
+      : null,
     paymentStatus: order.paymentStatus === "paid" ? "paid" : "unpaid",
     paymentUrl: order.paymentUrl ?? null,
+    paymentCurrency: isFiatCurrency(order.paymentCurrency)
+      ? order.paymentCurrency
+      : null,
+    paymentAmount: order.paymentAmount ?? null,
+    paymentRate: order.paymentRate ?? null,
     items: items.map((item) => ({
       name: item.name,
       meta: item.meta,
@@ -95,7 +107,7 @@ function mapOrder(
     discountGP: Number(order.discountGp),
     totalGP: Number(order.totalGp),
     tierKey: order.tierKey,
-    status: order.status as OrderStatus,
+    status: mapOrderStatus(order.status),
     completedAt: order.completedAt ? order.completedAt.toISOString() : null,
     reviewToken: order.reviewToken,
     reviewTokenHash: order.reviewTokenHash,
@@ -216,7 +228,7 @@ export interface CreateOrderInput {
   userId: string | null;
   discord: string;
   currency: string;
-  paymentMethod?: PaymentMethodId;
+  paymentMethod?: PaymentMethodId | null;
   paymentStatus?: PaymentStatus;
   paymentUrl?: string | null;
   items: OrderItemSnapshot[];
@@ -239,7 +251,7 @@ export async function createOrder(
       userId: input.userId,
       discord: input.discord,
       currency: input.currency,
-      paymentMethod: input.paymentMethod ?? "osrsgp",
+      paymentMethod: input.paymentMethod ?? null,
       paymentStatus: input.paymentStatus ?? "unpaid",
       paymentUrl: input.paymentUrl ?? null,
       subtotalGp: input.subtotalGP,
@@ -455,7 +467,9 @@ export async function addReview(
       feedback: input.feedback,
       displayName: input.displayName,
       anonymous: input.anonymous,
-      status: "pending",
+      // Las reseñas se publican al instante; el admin puede ocultarlas o
+      // eliminarlas después si es necesario.
+      status: "approved",
       createdAt: now,
       updatedAt: now,
     })
@@ -507,6 +521,17 @@ export async function deleteReview(orderId: string): Promise<boolean> {
     .delete(reviews)
     .where(eq(reviews.orderId, orderId))
     .returning({ id: reviews.id });
+  return deleted.length > 0;
+}
+
+export async function deleteOrder(orderId: string): Promise<boolean> {
+  if (!isValidOrderId(orderId)) return false;
+  const db = getDb();
+  // Items, images and the review are removed by ON DELETE CASCADE.
+  const deleted = await db
+    .delete(orders)
+    .where(eq(orders.id, orderId))
+    .returning({ id: orders.id });
   return deleted.length > 0;
 }
 
@@ -568,6 +593,22 @@ export async function claimOrdersByDiscord(
   return updated.map((row) => row.id);
 }
 
+/**
+ * Links a guest order to the signed-in account when the customer signs in
+ * later to pay it (for example to unlock account-only payment methods).
+ */
+export async function attachOrderToUser(
+  orderId: string,
+  userId: string
+): Promise<void> {
+  if (!isValidOrderId(orderId)) return;
+  const db = getDb();
+  await db
+    .update(orders)
+    .set({ userId, updatedAt: new Date() })
+    .where(and(eq(orders.id, orderId), isNull(orders.userId)));
+}
+
 export async function setOrderPaymentStatus(
   orderId: string,
   status: PaymentStatus
@@ -577,6 +618,53 @@ export async function setOrderPaymentStatus(
   await db
     .update(orders)
     .set({ paymentStatus: status, updatedAt: new Date() })
+    .where(and(eq(orders.id, orderId), ne(orders.status, "cancelled")));
+  return readOrder(orderId);
+}
+
+export interface SetOrderPaymentInput {
+  paymentMethod: PaymentMethodId;
+  paymentUrl: string | null;
+  paymentCurrency: string | null;
+  paymentAmount: number | null;
+  paymentRate: number | null;
+}
+
+export async function setOrderPayment(
+  orderId: string,
+  input: SetOrderPaymentInput
+): Promise<OrderRecord | null> {
+  if (!isValidOrderId(orderId)) return null;
+  const db = getDb();
+  await db
+    .update(orders)
+    .set({
+      paymentMethod: input.paymentMethod,
+      paymentUrl: input.paymentUrl,
+      paymentCurrency: input.paymentCurrency,
+      paymentAmount: input.paymentAmount,
+      paymentRate: input.paymentRate,
+      updatedAt: new Date(),
+    })
+    .where(eq(orders.id, orderId));
+  return readOrder(orderId);
+}
+
+export async function cancelOrder(
+  orderId: string
+): Promise<OrderRecord | null> {
+  if (!isValidOrderId(orderId)) return null;
+  const db = getDb();
+  await db
+    .update(orders)
+    .set({
+      status: "cancelled",
+      paymentUrl: null,
+      paymentCurrency: null,
+      paymentAmount: null,
+      paymentRate: null,
+      updatedAt: new Date(),
+    })
     .where(eq(orders.id, orderId));
   return readOrder(orderId);
 }

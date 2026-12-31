@@ -9,9 +9,12 @@ import AdminReviewBox, {
   type AdminReviewPatch,
 } from "@/components/AdminReviewBox";
 import AdminTiers from "@/components/AdminTiers";
+import PaymentMethodIcon from "@/components/PaymentMethodIcon";
+import GpConversion from "@/components/GpConversion";
 import {
   formatDiscountPercent,
   formatGP,
+  getOrderState,
   type LoyaltyTier,
   type OrderRecord,
   type ReviewStatus,
@@ -20,6 +23,7 @@ import {
   PAYMENT_METHOD_LABELS,
   type PaymentStatus,
 } from "@/lib/payment-types";
+import { isFiatCurrency } from "@/lib/exchange";
 
 const MONTHS_ES = [
   "ene",
@@ -58,7 +62,18 @@ function formatDate(iso: string): string {
   }
 }
 
-function buildThanksMessage(orderId: string, link: string): string {
+function buildThanksMessage(
+  orderId: string,
+  link: string,
+  language: "en" | "es"
+): string {
+  if (language === "es") {
+    return [
+      "¡Gracias por tu compra en KatServices! 💖",
+      `Tu pedido ${orderId} está completado. Nos encantaría conocer tu opinión:`,
+      link,
+    ].join("\n");
+  }
   return [
     "Thank you for your purchase from KatServices! 💖",
     `Your order ${orderId} is complete. We'd love to hear your feedback:`,
@@ -78,7 +93,12 @@ interface OrderCardProps {
   onReviewStatus: (id: string, status: ReviewStatus) => void | Promise<boolean>;
   onReviewSave: (id: string, patch: AdminReviewPatch) => void | Promise<boolean>;
   onReviewDelete: (id: string) => void | Promise<void>;
-  onCopy: (id: string, label: "link" | "msg", text: string) => void;
+  onDeleteOrder: (id: string) => void | Promise<void>;
+  onCopy: (
+    id: string,
+    label: "link" | "msg_en" | "msg_es",
+    text: string
+  ) => void;
   onPaymentStatus: (id: string, status: PaymentStatus) => void;
 }
 
@@ -100,13 +120,20 @@ function OrderCard({
   onReviewStatus,
   onReviewSave,
   onReviewDelete,
+  onDeleteOrder,
   onCopy,
   onPaymentStatus,
 }: OrderCardProps) {
-  const completed = order.status === "completed";
+  const state = getOrderState(order);
+  const completed = state === "completed";
+  const cancelled = state === "cancelled";
   const paid = order.paymentStatus === "paid";
-  const paymentMethodLabel =
-    PAYMENT_METHOD_LABELS[order.paymentMethod] ?? order.paymentMethod;
+  const paymentMethodLabel = order.paymentMethod
+    ? PAYMENT_METHOD_LABELS[order.paymentMethod] ?? order.paymentMethod
+    : null;
+  const paymentFiat = isFiatCurrency(order.paymentCurrency)
+    ? order.paymentCurrency
+    : null;
   const token = order.reviewToken || "";
   const fallbackLink = token ? `/review/${token}` : "";
   const fullLink = token ? `${origin}/review/${token}` : "";
@@ -122,12 +149,24 @@ function OrderCard({
         <div>
           <div className="admin-order-id-row">
             <span className="admin-order-id">#{order.id}</span>
-            <span className={`admin-badge ${completed ? "completed" : "pending"}`}>
-              {completed ? "Completado" : "Pendiente"}
+            <span
+              className={`admin-badge ${
+                state === "pending_payment" ? "pending" : state
+              }`}
+            >
+              {state === "pending_payment"
+                ? "Pendiente de pago"
+                : state === "paid"
+                  ? "Pagado"
+                  : state === "completed"
+                    ? "Completado"
+                    : "Cancelado"}
             </span>
-            <span className={`admin-badge payment-${order.paymentStatus}`}>
-              {paid ? "Pagado" : "Pago pendiente"}
-            </span>
+            {completed && (
+              <span className={`admin-badge payment-${order.paymentStatus}`}>
+                {paid ? "Pagado" : "Pago pendiente"}
+              </span>
+            )}
             {order.review && (
               <span className={`admin-badge review-${order.review.status}`}>
                 {statusLabel(order.review.status)}
@@ -139,8 +178,16 @@ function OrderCard({
             <span>
               Contacto: <b>{order.discord || "no indicado"}</b>
             </span>
-            <span>
-              Pago: <b>{paymentMethodLabel}</b>
+            <span className="admin-order-payment">
+              Pago:{" "}
+              {order.paymentMethod && paymentMethodLabel ? (
+                <>
+                  <PaymentMethodIcon method={order.paymentMethod} size="xs" />{" "}
+                  <b>{paymentMethodLabel}</b>
+                </>
+              ) : (
+                <b>Sin método elegido</b>
+              )}
             </span>
             <span>
               Cuenta:{" "}
@@ -165,6 +212,17 @@ function OrderCard({
         </div>
         <div className="admin-order-total">{formatGP(order.totalGP)} GP</div>
       </div>
+
+      {paymentFiat && order.paymentAmount != null && (
+        <div className="admin-order-conversion">
+          <GpConversion
+            totalGP={order.totalGP}
+            currency={paymentFiat}
+            amount={order.paymentAmount}
+            ratePerMillion={order.paymentRate ?? undefined}
+          />
+        </div>
+      )}
 
       {order.discountGP > 0 && (
         <div className="admin-order-discount">
@@ -196,13 +254,24 @@ function OrderCard({
         ))}
       </div>
 
-      {!completed ? (
+      {cancelled ? (
+        <div className="admin-order-actions">
+          <span className="admin-help">
+            Pedido cancelado por el cliente. No requiere pago ni servicio.
+          </span>
+        </div>
+      ) : !completed ? (
         <div className="admin-order-actions">
           <button
             type="button"
             className="admin-btn primary"
             onClick={() => onComplete(order.id)}
-            disabled={busy === `complete:${order.id}`}
+            disabled={busy === `complete:${order.id}` || !paid}
+            title={
+              !paid
+                ? "Marca el pedido como pagado antes de completarlo."
+                : undefined
+            }
           >
             {busy === `complete:${order.id}`
               ? "Guardando..."
@@ -223,8 +292,9 @@ function OrderCard({
                 : "Marcar como pagado"}
           </button>
           <span className="admin-help">
-            Al completarlo se genera un link privado de agradecimiento para el
-            cliente.
+            {paid
+              ? "El cliente ya no puede cancelar. Al completarlo se genera un link privado de agradecimiento para el cliente."
+              : "El cliente puede pagar o cancelar mientras esté pendiente de pago. Márcalo como pagado antes de completarlo."}
           </span>
         </div>
       ) : (
@@ -272,14 +342,29 @@ function OrderCard({
                     onClick={() =>
                       onCopy(
                         order.id,
-                        "msg",
-                        buildThanksMessage(order.id, copyLink)
+                        "msg_en",
+                        buildThanksMessage(order.id, copyLink, "en")
                       )
                     }
                   >
-                    {copied === `${order.id}:msg`
+                    {copied === `${order.id}:msg_en`
                       ? "¡Mensaje copiado!"
-                      : "Copiar mensaje de agradecimiento"}
+                      : "Copiar mensaje (English)"}
+                  </button>
+                  <button
+                    type="button"
+                    className="admin-btn"
+                    onClick={() =>
+                      onCopy(
+                        order.id,
+                        "msg_es",
+                        buildThanksMessage(order.id, copyLink, "es")
+                      )
+                    }
+                  >
+                    {copied === `${order.id}:msg_es`
+                      ? "¡Mensaje copiado!"
+                      : "Copiar mensaje (Español)"}
                   </button>
                   <a
                     className="admin-btn ghost"
@@ -395,6 +480,22 @@ function OrderCard({
         </>
       )}
 
+      <div className="admin-order-actions">
+        <button
+          type="button"
+          className="admin-btn ghost danger-text"
+          onClick={() => onDeleteOrder(order.id)}
+          disabled={busy === `delete-order:${order.id}`}
+        >
+          {busy === `delete-order:${order.id}`
+            ? "Eliminando..."
+            : "Eliminar pedido"}
+        </button>
+        <span className="admin-help">
+          Elimina el pedido, sus fotos y su reseña de forma permanente.
+        </span>
+      </div>
+
       {error && (
         <div className="order-status error admin-order-error" role="alert">
           {error}
@@ -414,7 +515,7 @@ export default function AdminDashboard({
   const router = useRouter();
   const [origin, setOrigin] = useState("");
   const [filter, setFilter] = useState<
-    "all" | "pending" | "completed" | "reviews"
+    "all" | "pending_payment" | "paid" | "completed" | "cancelled" | "reviews"
   >("all");
   const [busy, setBusy] = useState<string | null>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -636,6 +737,38 @@ export default function AdminDashboard({
     }
   };
 
+  const deleteOrder = async (orderId: string) => {
+    if (
+      !window.confirm(
+        `Esto eliminará el pedido #${orderId}, sus fotos y su reseña de forma permanente. ¿Continuar?`
+      )
+    ) {
+      return;
+    }
+    setBusy(`delete-order:${orderId}`);
+    clearError(orderId);
+    try {
+      const res = await fetch(`/api/admin/orders/${orderId}`, {
+        method: "DELETE",
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        error?: string;
+      };
+      if (!res.ok || !data.ok) {
+        throw new Error(data.error ?? "No se pudo eliminar el pedido.");
+      }
+      router.refresh();
+    } catch (err) {
+      setError(
+        orderId,
+        err instanceof Error ? err.message : "Error inesperado."
+      );
+    } finally {
+      setBusy(null);
+    }
+  };
+
   const updatePaymentStatus = async (
     orderId: string,
     status: PaymentStatus
@@ -668,7 +801,7 @@ export default function AdminDashboard({
 
   const copyText = async (
     orderId: string,
-    label: "link" | "msg",
+    label: "link" | "msg_en" | "msg_es",
     text: string
   ) => {
     try {
@@ -688,15 +821,22 @@ export default function AdminDashboard({
   };
 
   const total = orders.length;
-  const pendingCount = orders.filter((o) => o.status === "pending").length;
-  const completedCount = orders.filter((o) => o.status === "completed").length;
+  const pendingPaymentCount = orders.filter(
+    (o) => getOrderState(o) === "pending_payment"
+  ).length;
+  const paidCount = orders.filter((o) => getOrderState(o) === "paid").length;
+  const completedCount = orders.filter((o) => getOrderState(o) === "completed").length;
+  const cancelledCount = orders.filter((o) => getOrderState(o) === "cancelled").length;
   const reviewsPending = orders.filter(
     (o) => o.review?.status === "pending"
   ).length;
 
   const filtered = orders.filter((o) => {
-    if (filter === "pending") return o.status === "pending";
-    if (filter === "completed") return o.status === "completed";
+    const state = getOrderState(o);
+    if (filter === "pending_payment") return state === "pending_payment";
+    if (filter === "paid") return state === "paid";
+    if (filter === "completed") return state === "completed";
+    if (filter === "cancelled") return state === "cancelled";
     if (filter === "reviews") return o.review?.status === "pending";
     return true;
   });
@@ -708,8 +848,8 @@ export default function AdminDashboard({
           <div className="admin-kicker">PANEL PRIVADO</div>
           <h1 className="admin-title">Pedidos y reseñas</h1>
           <p className="admin-subtitle">
-            Marca pedidos como completados, sube fotos del servicio y gestiona
-            los links de feedback y las reseñas públicas.
+            Confirma pagos, marca pedidos como completados, sube fotos del
+            servicio y gestiona los links de feedback y las reseñas públicas.
           </p>
         </div>
         <div className="admin-top-actions">
@@ -732,16 +872,16 @@ export default function AdminDashboard({
           <span className="admin-stat-label">Pedidos</span>
         </div>
         <div className="admin-stat-card">
-          <span className="admin-stat-num gold">{pendingCount}</span>
-          <span className="admin-stat-label">Pendientes</span>
+          <span className="admin-stat-num gold">{pendingPaymentCount}</span>
+          <span className="admin-stat-label">Pendientes de pago</span>
+        </div>
+        <div className="admin-stat-card">
+          <span className="admin-stat-num crimson">{paidCount}</span>
+          <span className="admin-stat-label">Pagados</span>
         </div>
         <div className="admin-stat-card">
           <span className="admin-stat-num green">{completedCount}</span>
           <span className="admin-stat-label">Completados</span>
-        </div>
-        <div className="admin-stat-card">
-          <span className="admin-stat-num crimson">{reviewsPending}</span>
-          <span className="admin-stat-label">Reseñas por aprobar</span>
         </div>
       </div>
 
@@ -751,8 +891,10 @@ export default function AdminDashboard({
         {(
           [
             ["all", `Todos (${total})`],
-            ["pending", `Pendientes (${pendingCount})`],
+            ["pending_payment", `Pendientes de pago (${pendingPaymentCount})`],
+            ["paid", `Pagados (${paidCount})`],
             ["completed", `Completados (${completedCount})`],
+            ["cancelled", `Cancelados (${cancelledCount})`],
             ["reviews", `Reseñas por aprobar (${reviewsPending})`],
           ] as const
         ).map(([key, label]) => (
@@ -789,6 +931,7 @@ export default function AdminDashboard({
               onReviewStatus={updateReviewStatus}
               onReviewSave={saveReview}
               onReviewDelete={deleteReview}
+              onDeleteOrder={deleteOrder}
               onCopy={copyText}
               onPaymentStatus={updatePaymentStatus}
             />

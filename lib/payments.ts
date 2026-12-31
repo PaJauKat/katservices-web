@@ -1,12 +1,18 @@
 import {
   fetchLiveRates,
   formatCurrency,
+  formatMoneyWithCode,
+  getRatePerMillion,
   gpToCurrency,
+  parseCurrency,
+  type FiatCurrency,
   type LiveRates,
 } from "@/lib/exchange";
 import type { CurrencyCode } from "@/lib/types";
 import {
   PAYMENT_METHOD_LABELS,
+  paymentCurrencyForMethod,
+  type PaymentConversion,
   type PaymentInstructions,
   type PaymentMethodId,
   type PaymentMethodOption,
@@ -140,9 +146,7 @@ export function getPaymentMethodOption(
 }
 
 export function normalizeCurrency(value: unknown): CurrencyCode {
-  const upper = typeof value === "string" ? value.trim().toUpperCase() : "GP";
-  if (upper === "USD" || upper === "CLP" || upper === "EUR") return upper;
-  return "GP";
+  return parseCurrency(value);
 }
 
 export interface PaymentContext {
@@ -165,7 +169,9 @@ export function defaultPaymentEmail(): string {
 
 function buildPlaceholderValues(
   ctx: PaymentContext,
-  live: LiveRates
+  live: LiveRates,
+  payCurrency: CurrencyCode,
+  conversion: PaymentConversion | null
 ): Record<string, string> {
   const totalGP = Math.max(0, Math.round(ctx.totalGP));
   const currency = ctx.currency;
@@ -173,8 +179,7 @@ function buildPlaceholderValues(
   const eur = gpToCurrency(totalGP, "EUR", live);
   const clp = gpToCurrency(totalGP, "CLP", live);
   const displayValue = gpToCurrency(totalGP, currency, live);
-  const fiatCurrency: Exclude<CurrencyCode, "GP"> =
-    currency === "GP" ? "USD" : currency;
+  const fiatCurrency: FiatCurrency = currency === "GP" ? "USD" : currency;
 
   const gpFormatted = `${totalGP.toLocaleString("en-US")} GP`;
   const amount =
@@ -189,6 +194,20 @@ function buildPlaceholderValues(
       : fiatCurrency === "EUR"
         ? eur.toFixed(2)
         : usd.toFixed(2);
+
+  const paymentAmount =
+    payCurrency === "GP"
+      ? String(totalGP)
+      : payCurrency === "CLP"
+        ? String(Math.round(gpToCurrency(totalGP, "CLP", live)))
+        : gpToCurrency(totalGP, payCurrency, live).toFixed(2);
+  const paymentFormatted =
+    payCurrency === "GP"
+      ? gpFormatted
+      : formatMoneyWithCode(
+          conversion?.amount ?? gpToCurrency(totalGP, payCurrency, live),
+          payCurrency
+        );
 
   return {
     orderId: ctx.orderId,
@@ -207,6 +226,9 @@ function buildPlaceholderValues(
     usdFormatted: `$${usd.toFixed(2)}`,
     eurFormatted: `€${eur.toFixed(2)}`,
     clpFormatted: `CLP ${Math.round(clp).toLocaleString("en-US")}`,
+    paymentCurrency: payCurrency,
+    paymentAmount,
+    paymentFormatted,
   };
 }
 
@@ -248,7 +270,19 @@ export async function buildPaymentInstructions(
 ): Promise<PaymentInstructions> {
   // Tasas en vivo con timeout corto; si fallan se usan las de respaldo.
   const live = await fetchLiveRates(2000);
-  const values = buildPlaceholderValues(ctx, live);
+  const totalGP = Math.max(0, Math.round(ctx.totalGP));
+  const payCurrency = paymentCurrencyForMethod(methodId, ctx.currency);
+  let conversion: PaymentConversion | null = null;
+  if (payCurrency !== "GP") {
+    const rateInfo = getRatePerMillion(payCurrency, live);
+    conversion = {
+      currency: payCurrency,
+      amount: gpToCurrency(totalGP, payCurrency, live),
+      ratePerMillion: rateInfo.rate,
+      rateLive: rateInfo.live,
+    };
+  }
+  const values = buildPlaceholderValues(ctx, live, payCurrency, conversion);
   const label = PAYMENT_METHOD_LABELS[methodId];
   const origin = (ctx.origin || defaultOrigin()).replace(/\/+$/, "");
   const email = ctx.email || defaultPaymentEmail();
@@ -271,7 +305,7 @@ export async function buildPaymentInstructions(
     }
 
     case "bank_transfer": {
-      lines.push(`Transfer ${values.fiatFormatted}.`);
+      lines.push(`Transfer ${values.paymentFormatted}.`);
       const details = env("PAYMENT_BANK_DETAILS");
       if (details) lines.push(...fillLines(details, values));
       lines.push(`Reference: #${values.orderId}`);
@@ -279,7 +313,7 @@ export async function buildPaymentInstructions(
     }
 
     case "crypto": {
-      lines.push(`Send ${values.fiatFormatted} in crypto.`);
+      lines.push(`Send ${values.paymentFormatted} in crypto.`);
       const network = env("PAYMENT_CRYPTO_NETWORK");
       if (network) {
         lines.push(`Network: ${fillPlaceholders(network, values, false)}`);
@@ -298,7 +332,7 @@ export async function buildPaymentInstructions(
     }
 
     case "paypal": {
-      lines.push(`Pay ${values.fiatFormatted}.`);
+      lines.push(`Pay ${values.paymentFormatted}.`);
       if (isPaypalApiConfigured()) {
         payUrl = await createPaypalOrder({
           orderId: values.orderId,
@@ -320,11 +354,8 @@ export async function buildPaymentInstructions(
             .replace(/^https?:\/\/(www\.)?paypal\.me\//i, "")
             .replace(/\/+$/, "");
           if (handle) {
-            const payCurrency = ctx.currency === "EUR" ? "EUR" : "USD";
-            const amount =
-              payCurrency === "EUR" ? values.amountEUR : values.amountUSD;
             payUrl = safeHttpUrl(
-              `https://paypal.me/${encodeURIComponent(handle)}/${amount}${payCurrency}`
+              `https://paypal.me/${encodeURIComponent(handle)}/${values.amountUSD}USD`
             );
             payLabel = "Pay with PayPal";
           }
@@ -335,7 +366,7 @@ export async function buildPaymentInstructions(
     }
 
     case "mercadopago": {
-      lines.push(`Pay ${values.fiatFormatted}.`);
+      lines.push(`Pay ${values.paymentFormatted}.`);
       if (isMercadoPagoApiConfigured()) {
         payUrl = await createMercadoPagoPreference({
           orderId: values.orderId,
@@ -359,7 +390,7 @@ export async function buildPaymentInstructions(
     }
 
     case "binance": {
-      lines.push(`Pay ${values.fiatFormatted}.`);
+      lines.push(`Pay ${values.paymentFormatted}.`);
       const payId = env("PAYMENT_BINANCE_PAY_ID");
       if (payId) {
         lines.push(
@@ -376,7 +407,7 @@ export async function buildPaymentInstructions(
     }
 
     case "flow": {
-      lines.push(`Pay ${values.fiatFormatted}.`);
+      lines.push(`Pay ${values.paymentFormatted}.`);
       if (isFlowApiConfigured()) {
         payUrl = await createFlowPayment({
           orderId: values.orderId,
@@ -400,5 +431,5 @@ export async function buildPaymentInstructions(
     }
   }
 
-  return { methodId, label, lines, payUrl, payLabel };
+  return { methodId, label, lines, payUrl, payLabel, conversion };
 }

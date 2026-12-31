@@ -2,40 +2,21 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import { useShop } from "@/components/ShopProvider";
+import CurrencySelector from "@/components/CurrencySelector";
+import GpConversion from "@/components/GpConversion";
+import { formatCurrency } from "@/lib/exchange";
 import {
   formatDiscountPercent,
   formatGP,
   type AccountSummary,
 } from "@/lib/review-types";
-import type {
-  PaymentInstructions,
-  PaymentMethodId,
-  PaymentMethodOption,
-} from "@/lib/payment-types";
-
-export interface CompletedOrder {
-  orderId: string;
-  subtotalGP: number;
-  discountBps: number;
-  discountGP: number;
-  totalGP: number;
-  tierKey?: string | null;
-  payment: PaymentInstructions;
-  guest: boolean;
-}
 
 interface OrderResponse {
   ok: boolean;
   error?: string;
   orderId?: string;
-  subtotalGP?: number;
-  discountBps?: number;
-  discountGP?: number;
-  totalGP?: number;
-  tierKey?: string | null;
-  payment?: PaymentInstructions;
-  guest?: boolean;
 }
 
 interface AccountResponse {
@@ -43,71 +24,33 @@ interface AccountResponse {
   account?: AccountSummary;
 }
 
-interface PaymentsResponse {
-  ok?: boolean;
-  methods?: PaymentMethodOption[];
-}
-
-interface CheckoutFormProps {
-  /** Se llama tras enviar el pedido con exito. */
-  onOrderDone?: (order: CompletedOrder) => void;
-}
-
-export default function CheckoutForm({ onOrderDone }: CheckoutFormProps) {
-  const { cart, clearCart, cartTotalGP, currency } = useShop();
+export default function CheckoutForm() {
+  const router = useRouter();
+  const { cart, clearCart, cartTotalGP, currency, ratesLive } = useShop();
 
   const [contact, setContact] = useState("");
   const [status, setStatus] = useState<"idle" | "loading" | "error">("idle");
   const [statusMsg, setStatusMsg] = useState("");
   const [account, setAccount] = useState<AccountSummary | null>(null);
   const [accountChecked, setAccountChecked] = useState(false);
-  const [methods, setMethods] = useState<PaymentMethodOption[]>([]);
-  const [methodsLoaded, setMethodsLoaded] = useState(false);
-  const [methodId, setMethodId] = useState<PaymentMethodId>("osrsgp");
 
   useEffect(() => {
     let active = true;
-    Promise.allSettled([
-      fetch("/api/account/me", { cache: "no-store" }).then(async (res) => {
+    fetch("/api/account/me", { cache: "no-store" })
+      .then(async (res) => {
         if (!res.ok) return null;
         return (await res.json()) as AccountResponse;
-      }),
-      fetch("/api/payments", { cache: "no-store" }).then(async (res) => {
-        if (!res.ok) return null;
-        return (await res.json()) as PaymentsResponse;
-      }),
-    ]).then(([accountResult, methodsResult]) => {
-      if (!active) return;
-      if (
-        accountResult.status === "fulfilled" &&
-        accountResult.value?.ok &&
-        accountResult.value.account
-      ) {
-        setAccount(accountResult.value.account);
-      }
-      setAccountChecked(true);
-      if (
-        methodsResult.status === "fulfilled" &&
-        methodsResult.value?.ok &&
-        Array.isArray(methodsResult.value.methods)
-      ) {
-        setMethods(methodsResult.value.methods);
-      }
-      setMethodsLoaded(true);
-    });
+      })
+      .catch(() => null)
+      .then((data) => {
+        if (!active) return;
+        if (data?.ok && data.account) setAccount(data.account);
+        setAccountChecked(true);
+      });
     return () => {
       active = false;
     };
   }, []);
-
-  useEffect(() => {
-    if (!methodsLoaded || !accountChecked) return;
-    const allowed = methods.filter((m) => !m.requiresAccount || account);
-    if (allowed.length === 0) return;
-    if (!allowed.some((m) => m.id === methodId)) {
-      setMethodId(allowed[0].id);
-    }
-  }, [methodsLoaded, accountChecked, account, methods, methodId]);
 
   const tier = account?.tier.current ?? null;
   const discountBps = tier?.discountBps ?? 0;
@@ -128,24 +71,13 @@ export default function CheckoutForm({ onOrderDone }: CheckoutFormProps) {
         body: JSON.stringify({
           contact: contact.trim(),
           currency,
-          paymentMethod: methodId,
           items: cart,
         }),
       });
       const data = (await res.json().catch(() => ({}))) as OrderResponse;
-      if (data.ok && data.orderId && data.payment) {
-        const completed: CompletedOrder = {
-          orderId: data.orderId,
-          subtotalGP: data.subtotalGP ?? cartTotalGP,
-          discountBps: data.discountBps ?? 0,
-          discountGP: data.discountGP ?? 0,
-          totalGP: data.totalGP ?? cartTotalGP,
-          tierKey: data.tierKey ?? null,
-          payment: data.payment,
-          guest: Boolean(data.guest),
-        };
+      if (data.ok && data.orderId) {
         clearCart();
-        onOrderDone?.(completed);
+        router.push(`/order/${encodeURIComponent(data.orderId)}`);
         return;
       }
       setStatus("error");
@@ -205,61 +137,6 @@ export default function CheckoutForm({ onOrderDone }: CheckoutFormProps) {
         </div>
       ) : null}
 
-      <div className="pay-methods">
-        <div className="field-label">Payment method</div>
-        {!methodsLoaded ? (
-          <div className="pay-methods-loading">Loading…</div>
-        ) : methods.length === 0 ? (
-          <div className="order-status error">
-            No payment methods are configured.
-          </div>
-        ) : (
-          <div className="pay-methods-grid">
-            {methods.map((m) => {
-              const locked = m.requiresAccount && !account;
-              const selected = methodId === m.id;
-              if (locked) {
-                return (
-                  <Link
-                    key={m.id}
-                    href="/auth/sign-in?redirectTo=/cart"
-                    className="pay-method locked"
-                    title="Sign in to unlock"
-                  >
-                    <span className="pay-method-badge">{m.badge}</span>
-                    <span className="pay-method-text">
-                      <b>{m.label}</b>
-                      {m.hint && <small>{m.hint}</small>}
-                    </span>
-                    <span className="pay-method-lock">Account</span>
-                  </Link>
-                );
-              }
-              return (
-                <button
-                  type="button"
-                  key={m.id}
-                  className={`pay-method${selected ? " selected" : ""}`}
-                  onClick={() => setMethodId(m.id)}
-                  aria-pressed={selected}
-                >
-                  <span className="pay-method-badge">{m.badge}</span>
-                  <span className="pay-method-text">
-                    <b>{m.label}</b>
-                    {m.hint && <small>{m.hint}</small>}
-                  </span>
-                  {selected && (
-                    <span className="pay-method-check" aria-hidden="true">
-                      ✓
-                    </span>
-                  )}
-                </button>
-              );
-            })}
-          </div>
-        )}
-      </div>
-
       {accountChecked && !account && (
         <div className="form-field">
           <label className="field-label" htmlFor="contact">
@@ -276,32 +153,56 @@ export default function CheckoutForm({ onOrderDone }: CheckoutFormProps) {
         </div>
       )}
 
-      {discountBps > 0 && (
-        <div className="checkout-total-lines">
-          <div>
-            <span>Subtotal</span>
-            <span>{formatGP(cartTotalGP)} GP</span>
-          </div>
+      <div className="checkout-currency">
+        <div className="field-label">Display currency</div>
+        <CurrencySelector />
+        {currency !== "GP" && (
+          <p className="rates-hint">
+            {ratesLive
+              ? "Live rate via kat-data."
+              : "Approximate conversion (offline rates)."}{" "}
+            GP display: {formatCurrency(cartTotalGP, "GP")}
+          </p>
+        )}
+      </div>
+
+      <div className="checkout-total-lines">
+        <div>
+          <span>Subtotal</span>
+          <span>{formatGP(cartTotalGP)} GP</span>
+        </div>
+        {discountBps > 0 && (
           <div className="discount" style={{ color: tier?.color }}>
             <span>Loyalty discount</span>
             <span>-{formatGP(estimatedDiscountGP)} GP</span>
           </div>
-          <div className="total">
-            <span>Your total</span>
-            <span>{formatGP(estimatedTotalGP)} GP</span>
-          </div>
+        )}
+        <div className="total">
+          <span>Your total</span>
+          <span>{formatGP(estimatedTotalGP)} GP</span>
         </div>
-      )}
+        {currency !== "GP" && (
+          <GpConversion
+            totalGP={estimatedTotalGP}
+            currency={currency}
+            className="checkout-conversion"
+          />
+        )}
+      </div>
 
       <button
         className="btn btn-primary checkout-submit"
         onClick={submitOrder}
-        disabled={
-          status === "loading" || !methodsLoaded || methods.length === 0
-        }
+        disabled={status === "loading" || cart.length === 0}
       >
         {status === "loading" ? "Placing order..." : "Place order"}
       </button>
+
+      <p className="checkout-note">
+        Next step: choose how to pay (OSRS GP, PayPal, Mercado Pago, bank
+        transfer and more). You can cancel the order while it&apos;s pending
+        payment.
+      </p>
 
       {status === "error" && statusMsg && (
         <div className="order-status error">{statusMsg}</div>

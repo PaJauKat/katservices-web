@@ -267,7 +267,7 @@ export default function AdminReviewBox({
           onClick={remove}
           disabled={anyBusy}
         >
-          {deleteBusy ? "Eliminando..." : "Eliminar"}
+          {deleteBusy ? "Eliminando..." : "Eliminar reseña"}
         </button>
       </div>
     </div>

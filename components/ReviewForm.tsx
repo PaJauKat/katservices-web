@@ -87,7 +87,7 @@ export default function ReviewForm({
           ✓
         </div>
         <h3>Thank you! 💖</h3>
-        <p>Your feedback was sent successfully. We appreciate you!</p>
+        <p>Your feedback was published successfully. We appreciate you!</p>
       </div>
     );
   }
@@ -192,7 +192,7 @@ export default function ReviewForm({
       </button>
       <p className="review-form-hint">
         🔒 Your feedback is linked to this verified order and will be published
-        after a quick review.
+        right away.
       </p>
     </form>
   );

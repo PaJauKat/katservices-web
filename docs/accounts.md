@@ -29,7 +29,7 @@ them manually and do not call `betterAuth()` in app code.
 - Tier key, discount and total are snapshotted on the order, so later tier
   changes only affect new orders.
 - Default tiers seeded by the migration: Adventurer 0 GP / 0%, Veteran 250M /
-  3%, Elite 1B / 5%, Master 3B / 8%, Legend 10B / 12%. Admins can edit name,
+  5%, Elite 1B / 10%, Master 3B / 15%, Legend 10B / 20%. Admins can edit name,
   threshold, discount, description and active state from `/admin`.
 
 ### Account linking
@@ -41,6 +41,16 @@ the verified username. Any unlinked orders whose `discord` matches that username
 are claimed by the user. The token is never logged or sent to the browser. When
 the account page is opened through a plain navigation (no Origin/Referer header),
 the sync runs from a small client helper calling `/api/account/me`.
+
+The `/account` profile card shows whether Discord and Google are linked to the
+Neon Auth user and offers `Link Discord` / `Link Google` buttons for the missing
+provider. The buttons call Better Auth's `linkSocial` endpoint through the
+`/api/auth` proxy, so the provider is attached to the currently signed-in
+`neon_auth.user` instead of creating a second account. After linking, either
+provider signs into the same `public.users` row, orders and loyalty tier. The
+provider must have a verified email matching the current account; if it is
+already attached to another auth user, the link is rejected and the page shows
+a clear error.
 
 ## Local setup
 
@@ -142,10 +152,14 @@ Localhost is allowed for development.
 | `/account` | Signed-in (middleware) | Profile, tier progress, loyalty ladder, purchase history, review links. |
 | `/api/account/me` | Optional/401 | Account summary used by checkout for tier preview and prefill. |
 | `/api/auth/*` | Public | Neon Auth handler. |
-| `/api/order` | Optional | Guest or signed-in checkout; payment method validation, server-side discount snapshot and best-effort Discord embed. |
-| `/api/payments` | Public | Enabled payment methods for the checkout (configured via env; see `docs/payments.md`). |
-| `/api/admin/orders/[id]/payment` | Admin | Mark an order as paid/unpaid. |
-| `/api/review/[token]` | Private token | Submit review for completed order. |
+| `/api/order` | Optional | Guest or signed-in checkout; creates a pending-payment order with server-side discount snapshot and best-effort Discord embed. |
+| `/api/orders/[id]/payment` | Public (guest order) / owner | Choose a payment method and generate instructions/link for a pending-payment order. |
+| `/api/orders/[id]/cancel` | Public (guest order) / owner | Cancel a pending-payment order (blocked once paid or completed). |
+| `/api/payments` | Public | Enabled payment methods (configured via env; see `docs/payments.md`). |
+| `/api/admin/orders/[id]/payment` | Admin | Mark an order as paid/unpaid (blocked for cancelled orders). |
+| `/api/admin/orders/[id]/complete` | Admin | Complete a paid order and generate its review link. |
+| `/api/admin/orders/[id]` | Admin | Delete an order permanently (cascades items, photos and review; removes Blob photos). |
+| `/api/review/[token]` | Private token | Submit review for completed order (published immediately; admin can hide/edit/delete). |
 | `/api/admin/orders/[id]/review` | Admin | Approve/hide/pending, edit rating/feedback/name/anonymity, delete review. |
 | `/api/admin/tiers/[key]` | Admin | Edit loyalty tier threshold, discount, name, description and active state. |
 
@@ -182,6 +196,10 @@ Then with `npm run dev`:
 - `/account` redirects to sign-in when signed out and loads when signed in.
 - Checkout while signed in previews tier discount; `POST /api/order` applies it
   and links the order to the account.
+- Placing an order redirects to `/order/[id]` in pending-payment state, where
+  the customer can pay with any available method or cancel.
+- Paid/completed orders cannot be cancelled; `/admin` requires marking an order
+  paid before completing it.
 - Completing an order in `/admin` increases lifetime spend after refresh.
 - Admin can edit/hide/delete a review and edit tier values.
 - `/reviews` only shows approved reviews.

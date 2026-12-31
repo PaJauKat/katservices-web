@@ -1,6 +1,39 @@
 import type { PaymentMethodId, PaymentStatus } from "@/lib/payment-types";
+import type { CurrencyCode } from "@/lib/types";
 
-export type OrderStatus = "pending" | "completed";
+export type OrderStatus = "pending" | "completed" | "cancelled";
+
+/**
+ * Customer-facing lifecycle derived from `status` + `paymentStatus`:
+ * pending_payment -> paid -> completed, or cancelled while pending payment.
+ */
+export type OrderLifecycleState =
+  | "pending_payment"
+  | "paid"
+  | "completed"
+  | "cancelled";
+
+export function getOrderState(
+  order: Pick<OrderRecord, "status" | "paymentStatus">
+): OrderLifecycleState {
+  if (order.status === "cancelled") return "cancelled";
+  if (order.status === "completed") return "completed";
+  if (order.paymentStatus === "paid") return "paid";
+  return "pending_payment";
+}
+
+export function orderStateLabel(state: OrderLifecycleState): string {
+  switch (state) {
+    case "pending_payment":
+      return "Pending payment";
+    case "paid":
+      return "Paid";
+    case "completed":
+      return "Completed";
+    case "cancelled":
+      return "Cancelled";
+  }
+}
 
 export type ReviewStatus = "pending" | "approved" | "hidden";
 
@@ -43,9 +76,14 @@ export interface OrderRecord {
   createdAt: string;
   discord: string;
   currency: string;
-  paymentMethod: PaymentMethodId;
+  /** Chosen after placing the order; null while the customer hasn't picked one. */
+  paymentMethod: PaymentMethodId | null;
   paymentStatus: PaymentStatus;
   paymentUrl?: string | null;
+  /** Snapshot of the fiat conversion used for the last generated payment. */
+  paymentCurrency?: CurrencyCode | null;
+  paymentAmount?: number | null;
+  paymentRate?: number | null;
   items: OrderItemSnapshot[];
   /** Subtotal before the loyalty discount, in GP. */
   subtotalGP: number;
@@ -124,6 +162,8 @@ export interface AccountSummary {
     discordId: string | null;
     /** Whether a Discord identity is linked to the auth account. */
     discordLinked: boolean;
+    /** Whether a Google identity is linked to the auth account. */
+    googleLinked: boolean;
     createdAt: string;
   };
   tier: TierSummary;

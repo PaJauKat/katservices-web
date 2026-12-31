@@ -15,7 +15,7 @@ export async function POST(
   { params }: { params: Promise<{ token: string }> }
 ) {
   const ip = getClientIp(req);
-  const rl = checkRateLimit(`review-submit:${ip}`, 12, 10 * 60 * 1000);
+  const rl = checkRateLimit(`review-submit:${ip}`, 5, 10 * 60 * 1000);
   if (!rl.ok) {
     return NextResponse.json(
       {
@@ -23,6 +23,14 @@ export async function POST(
         error: `Too many attempts. Please try again in ${rl.retryAfterSeconds}s.`,
       },
       { status: 429 }
+    );
+  }
+
+  const contentLength = Number(req.headers.get("content-length") ?? "0");
+  if (Number.isFinite(contentLength) && contentLength > 16_384) {
+    return NextResponse.json(
+      { ok: false, error: "Request is too large." },
+      { status: 413 }
     );
   }
 
@@ -111,6 +119,18 @@ export async function POST(
       anonymous,
     });
   } catch (err) {
+    const code =
+      (err as { code?: string; cause?: { code?: string } } | null)?.code ??
+      (err as { cause?: { code?: string } } | null)?.cause?.code;
+    if (code === "23505") {
+      return NextResponse.json(
+        {
+          ok: false,
+          error: "Feedback has already been submitted for this order.",
+        },
+        { status: 409 }
+      );
+    }
     console.error("Failed to save review", order.id, err);
     return NextResponse.json(
       { ok: false, error: "Could not save your feedback. Please try again." },

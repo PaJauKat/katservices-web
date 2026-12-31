@@ -1,5 +1,7 @@
 import type { CurrencyCode } from "@/lib/types";
 
+export type FiatCurrency = Exclude<CurrencyCode, "GP">;
+
 /**
  * Exchange configuration.
  * Prices in the catalog are stored in OSRS GP (integer amounts).
@@ -13,7 +15,7 @@ export const EXCHANGE = {
     USD: 0.18,
     CLP: 170,
     EUR: 0.15,
-  } as Record<Exclude<CurrencyCode, "GP">, number>,
+  } as Record<FiatCurrency, number>,
 };
 
 /** @see https://github.com/PaJauKat/kat-data/blob/main/exchange_rate */
@@ -62,22 +64,42 @@ const LIVE_KEY = {
   EUR: "eurPerMillion",
 } as const;
 
+export function isFiatCurrency(value: unknown): value is FiatCurrency {
+  return value === "USD" || value === "CLP" || value === "EUR";
+}
+
+export function parseCurrency(value: unknown): CurrencyCode {
+  const upper = typeof value === "string" ? value.trim().toUpperCase() : "GP";
+  if (upper === "USD" || upper === "CLP" || upper === "EUR") return upper;
+  return "GP";
+}
+
+/**
+ * Returns the conversion rate used for a fiat currency: how many units of
+ * that currency a single 1M OSRS GP is worth, plus whether it came from the
+ * live kat-data feed or from the offline fallback table.
+ */
+export function getRatePerMillion(
+  currency: FiatCurrency,
+  live?: LiveRates
+): { rate: number; live: boolean } {
+  const liveValue = live?.[LIVE_KEY[currency]] ?? null;
+  if (liveValue != null) return { rate: liveValue, live: true };
+  return { rate: EXCHANGE.perMillion[currency], live: false };
+}
+
 export function gpToCurrency(gp: number, currency: CurrencyCode, live?: LiveRates): number {
   if (currency === "GP") return gp;
-  const gpInMillions = gp / 1_000_000;
-  const liveValue = live?.[LIVE_KEY[currency]] ?? null;
-  if (liveValue != null) return gpInMillions * liveValue;
-  return gpInMillions * EXCHANGE.perMillion[currency];
+  const { rate } = getRatePerMillion(currency, live);
+  return (gp / 1_000_000) * rate;
 }
 
 const fmt = (n: number, digitsMax: number) =>
   n.toLocaleString("en-US", { maximumFractionDigits: digitsMax });
 
-export function formatCurrency(gp: number, currency: CurrencyCode, live?: LiveRates): string {
-  const value = gpToCurrency(gp, currency, live);
+/** Formats a raw fiat amount, e.g. `$22.50` or `CLP 1,234`. */
+export function formatMoney(value: number, currency: FiatCurrency): string {
   switch (currency) {
-    case "GP":
-      return `${fmt(gp / 1_000_000, 1)}M gp`;
     case "USD":
       return `$${fmt(value, 2)}`;
     case "CLP":
@@ -85,4 +107,21 @@ export function formatCurrency(gp: number, currency: CurrencyCode, live?: LiveRa
     case "EUR":
       return `€${fmt(value, 2)}`;
   }
+}
+
+/** Formats a raw fiat amount including its currency code for clarity. */
+export function formatMoneyWithCode(value: number, currency: FiatCurrency): string {
+  switch (currency) {
+    case "USD":
+      return `$${fmt(value, 2)} USD`;
+    case "CLP":
+      return `CLP ${fmt(value, 0)}`;
+    case "EUR":
+      return `€${fmt(value, 2)} EUR`;
+  }
+}
+
+export function formatCurrency(gp: number, currency: CurrencyCode, live?: LiveRates): string {
+  if (currency === "GP") return `${fmt(gp / 1_000_000, 1)}M gp`;
+  return formatMoney(gpToCurrency(gp, currency, live), currency);
 }

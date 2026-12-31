@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useShop } from "@/components/ShopProvider";
 import CartGroups from "@/components/CartGroups";
 import CurrencySelector from "@/components/CurrencySelector";
+import GpConversion from "@/components/GpConversion";
 import { formatCurrency } from "@/lib/exchange";
 
 export default function CartDrawer() {
@@ -65,6 +66,15 @@ export default function CartDrawer() {
                 {formatCurrency(cartTotalGP, currency, liveRates)}
               </span>
             </div>
+
+            {currency !== "GP" && (
+              <GpConversion
+                totalGP={cartTotalGP}
+                currency={currency}
+                liveRates={liveRates}
+                className="cart-drawer-conversion"
+              />
+            )}
 
             <Link
               href="/cart"

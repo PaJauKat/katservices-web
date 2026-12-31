@@ -11,13 +11,7 @@ import { createOrder, orderIdExists } from "@/lib/reviews";
 import { getSessionUser } from "@/lib/auth/session";
 import { getTierSummaryForUser, syncAccountUser } from "@/lib/users";
 import { computeDiscount } from "@/lib/loyalty";
-import {
-  buildPaymentInstructions,
-  defaultPaymentEmail,
-  getPaymentMethodOption,
-  normalizeCurrency,
-} from "@/lib/payments";
-import { isPaymentMethodId } from "@/lib/payment-types";
+import { normalizeCurrency } from "@/lib/payments";
 
 function genOrderId(): string {
   const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
@@ -39,7 +33,6 @@ interface OrderBody {
   /** Legacy field name kept for backwards compatibility. */
   discord?: string;
   currency?: string;
-  paymentMethod?: string;
   items?: CartEntry[];
 }
 
@@ -67,21 +60,6 @@ export async function POST(req: Request) {
       }
     }
 
-    const requestedMethod = body.paymentMethod ?? "osrsgp";
-    if (!isPaymentMethodId(requestedMethod)) {
-      return NextResponse.json(
-        { ok: false, error: "Invalid payment method." },
-        { status: 400 }
-      );
-    }
-    const methodOption = getPaymentMethodOption(requestedMethod);
-    if (!methodOption) {
-      return NextResponse.json(
-        { ok: false, error: "That payment method is not available." },
-        { status: 400 }
-      );
-    }
-
     const breakdown = computeCartBreakdown(items);
     const subtotalGP = breakdown.totalGP;
 
@@ -89,16 +67,8 @@ export async function POST(req: Request) {
     // links the order so it shows up in the customer's purchase history.
     const sessionUser = await getSessionUser();
 
-    if (methodOption.requiresAccount && !sessionUser) {
-      return NextResponse.json(
-        { ok: false, error: "Sign in to use this payment method." },
-        { status: 401 }
-      );
-    }
-
     let userId: string | null = null;
     let accountDiscord = "";
-    let accountEmail = "";
     let accountLabel: string | null = null;
     let tierKey: string | null = null;
     let tierName: string | null = null;
@@ -109,7 +79,6 @@ export async function POST(req: Request) {
         const userRow = await syncAccountUser(sessionUser);
         userId = userRow.id;
         accountDiscord = userRow.discordUsername ?? "";
-        accountEmail = userRow.email ?? sessionUser.email ?? "";
         const parts = [
           userRow.name ?? sessionUser.name,
           userRow.email ?? sessionUser.email,
@@ -131,20 +100,6 @@ export async function POST(req: Request) {
     const { discountGP, totalGP } = computeDiscount(subtotalGP, discountBps);
     const contact = requestedContact || accountDiscord.slice(0, 120);
     const orderId = await genUniqueOrderId();
-
-    const origin =
-      (process.env.APP_URL ?? "").trim().replace(/\/+$/, "") ||
-      new URL(req.url).origin;
-    const contactEmail = accountEmail ||
-      (requestedContact.includes("@") ? requestedContact : "") ||
-      defaultPaymentEmail();
-    const payment = await buildPaymentInstructions(requestedMethod, {
-      orderId,
-      totalGP,
-      currency,
-      origin,
-      email: contactEmail,
-    });
 
     const lines: string[] = [];
     const snapshotItems: OrderItemSnapshot[] = [];
@@ -209,7 +164,7 @@ export async function POST(req: Request) {
     const description = [
       `**Contact:** ${contact || "Not provided"}`,
       `**Account:** ${accountLabel ?? "Guest checkout"}`,
-      `**Payment:** ${payment.label} (unpaid)`,
+      `**Payment:** pending — customer will choose a method`,
       `**Display currency:** ${currency}`,
       "",
       ...lines,
@@ -231,9 +186,9 @@ export async function POST(req: Request) {
       userId,
       discord: contact,
       currency,
-      paymentMethod: requestedMethod,
+      paymentMethod: null,
       paymentStatus: "unpaid",
-      paymentUrl: payment.payUrl,
+      paymentUrl: null,
       items: snapshotItems,
       subtotalGP,
       discountBps,
@@ -267,7 +222,6 @@ export async function POST(req: Request) {
       discountGP,
       totalGP,
       tierKey,
-      payment,
       guest: !sessionUser,
     });
   } catch (err) {

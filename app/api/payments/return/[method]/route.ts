@@ -28,13 +28,20 @@ export async function GET(
     if (!isValidOrderId(orderId)) {
       return NextResponse.redirect(new URL("/", origin));
     }
+    const existing = await readOrder(orderId);
+    if (!existing || existing.status === "cancelled") {
+      return redirectToOrder(
+        origin,
+        orderId,
+        existing?.paymentStatus === "paid"
+      );
+    }
     if (token) {
       const ok = await capturePaypalOrder(token, orderId);
       if (ok) await setOrderPaymentStatus(orderId, "paid");
       return redirectToOrder(origin, orderId, ok);
     }
-    const existing = await readOrder(orderId);
-    return redirectToOrder(origin, orderId, existing?.paymentStatus === "paid");
+    return redirectToOrder(origin, orderId, existing.paymentStatus === "paid");
   }
 
   if (method === "mercadopago") {

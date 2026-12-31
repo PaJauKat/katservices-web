@@ -66,6 +66,35 @@ async function readDiscordAccount(
   }
 }
 
+interface LinkedProviderRow {
+  providerId: string;
+}
+
+async function readLinkedProviders(
+  authUserId: string
+): Promise<Set<string>> {
+  try {
+    const db = getDb();
+    const result = await db.execute(sql`
+      select distinct "providerId"
+      from neon_auth.account
+      where "userId" = ${authUserId}::uuid
+    `);
+    const rows = (result as unknown as { rows?: LinkedProviderRow[] }).rows;
+    return new Set(
+      (rows ?? [])
+        .map((row) => row.providerId)
+        .filter((provider): provider is string => typeof provider === "string")
+    );
+  } catch (err) {
+    console.error(
+      "Could not read linked sign-in providers",
+      err instanceof Error ? err.message : err
+    );
+    return new Set();
+  }
+}
+
 /**
  * OAuth tokens in `neon_auth.account` are encrypted at rest by Neon Auth, so
  * they cannot be used directly. `auth.getAccessToken` asks the auth server to
@@ -236,7 +265,11 @@ export async function syncAccountUser(
   return row;
 }
 
-export function userRowToAccountUser(row: UserRow): AccountSummary["user"] {
+export function userRowToAccountUser(
+  row: UserRow,
+  linkedProviders: Iterable<string> = []
+): AccountSummary["user"] {
+  const providers = new Set(linkedProviders);
   return {
     id: row.id,
     email: row.email,
@@ -244,7 +277,9 @@ export function userRowToAccountUser(row: UserRow): AccountSummary["user"] {
     image: row.image,
     discordUsername: row.discordUsername,
     discordId: row.discordId,
-    discordLinked: Boolean(row.discordId || row.discordUsername),
+    discordLinked:
+      providers.has("discord") || Boolean(row.discordId || row.discordUsername),
+    googleLinked: providers.has("google"),
     createdAt: row.createdAt.toISOString(),
   };
 }
@@ -263,15 +298,16 @@ export async function getAccountSummary(
   authUser: SessionUserInput
 ): Promise<{ account: AccountSummary; userRow: UserRow }> {
   const userRow = await syncAccountUser(authUser);
-  const [lifetimeGP, tiers] = await Promise.all([
+  const [lifetimeGP, tiers, linkedProviders] = await Promise.all([
     getUserLifetimeSpend(userRow.id),
     getTiers(),
+    readLinkedProviders(userRow.authUserId),
   ]);
   const tier = buildTierSummary(lifetimeGP, tiers);
   return {
     userRow,
     account: {
-      user: userRowToAccountUser(userRow),
+      user: userRowToAccountUser(userRow, linkedProviders),
       tier,
       tiers,
     },

@@ -2,7 +2,11 @@
 
 import Link from "next/link";
 import { useShop } from "@/components/ShopProvider";
-import { formatCurrency } from "@/lib/exchange";
+import {
+  formatCurrency,
+  formatMoneyWithCode,
+  getRatePerMillion,
+} from "@/lib/exchange";
 import { countTaskLabel, groupTotalGP, isDynamicCountTask, type PricedCartEntry } from "@/lib/pricing";
 
 interface CartGroupsProps {
@@ -18,6 +22,14 @@ interface CartGroupsProps {
  */
 export default function CartGroups({ detailed = false }: CartGroupsProps) {
   const { cartGroups, removeFromCart, updateQty, currency, liveRates, rsn } = useShop();
+
+  const priceTitle =
+    currency === "GP"
+      ? undefined
+      : `1M OSRS GP = ${formatMoneyWithCode(
+          getRatePerMillion(currency, liveRates).rate,
+          currency
+        )}`;
 
   const hasUnlookedKc = cartGroups.some((g) =>
     g.tasks.some((t) => isDynamicCountTask(t) && g.baseGP > 0)
@@ -57,7 +69,7 @@ export default function CartGroups({ detailed = false }: CartGroupsProps) {
         <div className="cart-group" key={g.key}>
           <div className="cart-group-head">
             <span className="cart-group-title">{g.key}</span>
-            <span className="cart-group-total">
+            <span className="cart-group-total" title={priceTitle}>
               {formatCurrency(groupTotalGP(g), currency, liveRates)}
             </span>
           </div>
@@ -65,7 +77,7 @@ export default function CartGroups({ detailed = false }: CartGroupsProps) {
           {g.chargeBase && (
             <div className="cart-row cart-row-base">
               <span className="cart-row-text">Kill / run base</span>
-              <span className="cart-row-price">
+              <span className="cart-row-price" title={priceTitle}>
                 {formatCurrency(g.baseGP, currency, liveRates)}
               </span>
             </div>
@@ -97,7 +109,7 @@ export default function CartGroups({ detailed = false }: CartGroupsProps) {
                   {e.coveredBy ? (
                     <span className="cart-row-price cart-row-incl">Incl.</span>
                   ) : (
-                    <span className="cart-row-price">
+                    <span className="cart-row-price" title={priceTitle}>
                       {formatCurrency(e.effGP * e.qty, currency, liveRates)}
                     </span>
                   )}

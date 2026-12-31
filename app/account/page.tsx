@@ -3,6 +3,10 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import AccountSignOut from "@/components/AccountSignOut";
 import AccountDiscordSync from "@/components/AccountDiscordSync";
+import AccountLinkProvider from "@/components/AccountLinkProvider";
+import PaymentMethodIcon from "@/components/PaymentMethodIcon";
+import PendingOrderActions from "@/components/PendingOrderActions";
+import GpConversion from "@/components/GpConversion";
 import Stars from "@/components/Stars";
 import TierShowcase from "@/components/TierShowcase";
 import { STORE } from "@/lib/config";
@@ -12,11 +16,13 @@ import { getAccountSummary } from "@/lib/users";
 import {
   formatDiscountPercent,
   formatGP,
+  getOrderState,
+  orderStateLabel,
   type OrderRecord,
-  type OrderStatus,
   type ReviewStatus,
 } from "@/lib/review-types";
 import { PAYMENT_METHOD_LABELS } from "@/lib/payment-types";
+import { isFiatCurrency, parseCurrency } from "@/lib/exchange";
 
 export const dynamic = "force-dynamic";
 
@@ -24,6 +30,42 @@ export const metadata: Metadata = {
   title: `My account | ${STORE.name}`,
   robots: { index: false, follow: false },
 };
+
+type AccountSearchParams = {
+  linked?: string;
+  link?: string;
+  error?: string;
+};
+
+function providerLabel(provider: string | undefined): string {
+  if (provider === "discord") return "Discord";
+  if (provider === "google") return "Google";
+  return "That sign-in method";
+}
+
+function mapLinkError(
+  code: string | undefined,
+  provider: string | undefined
+): string | null {
+  if (!code) return null;
+  const label = providerLabel(provider);
+  switch (code) {
+    case "access_denied":
+      return `${label} linking was cancelled. You can try again whenever you are ready.`;
+    case "email_does_not_match":
+      return `${label} uses a different email than this account. Use a ${label} account with the same email as your KatServices account, or contact us on Discord.`;
+    case "email_not_found":
+      return `${label} did not share an email address. Make sure it has a verified email and try again.`;
+    case "email_not_verified":
+      return `Verify your email with ${label} and try again.`;
+    case "account_already_linked_to_different_user":
+      return `That ${label} account is already linked to a different KatServices account. Sign in with ${label} instead.`;
+    case "unable_to_link_account":
+      return `Could not link ${label}. Make sure its email is verified and that it isn't linked to another account.`;
+    default:
+      return `Could not link ${label}. Please try again.`;
+  }
+}
 
 function formatDate(iso: string): string {
   const date = new Date(iso);
@@ -40,10 +82,6 @@ function formatDate(iso: string): string {
   }
 }
 
-function statusLabel(status: OrderStatus): string {
-  return status === "completed" ? "Completed" : "Pending";
-}
-
 function reviewStatusLabel(status: ReviewStatus): string {
   if (status === "approved") return "Review published";
   if (status === "hidden") return "Review hidden";
@@ -57,7 +95,10 @@ function OrderCard({
   order: OrderRecord;
   tierColor: string;
 }) {
-  const completed = order.status === "completed";
+  const state = getOrderState(order);
+  const completed = state === "completed";
+  const cancelled = state === "cancelled";
+  const pendingPayment = state === "pending_payment";
   const token = order.reviewToken || "";
   const tokenValid = Boolean(
     token &&
@@ -66,9 +107,14 @@ function OrderCard({
   );
   const review = order.review;
   const hasDiscount = order.discountBps > 0 && order.discountGP > 0;
-  const paid = order.paymentStatus === "paid";
-  const paymentMethodLabel =
-    PAYMENT_METHOD_LABELS[order.paymentMethod] ?? order.paymentMethod;
+  const paymentMethodLabel = order.paymentMethod
+    ? PAYMENT_METHOD_LABELS[order.paymentMethod] ?? order.paymentMethod
+    : null;
+  const orderCurrency = parseCurrency(order.currency);
+  const displayFiat = isFiatCurrency(orderCurrency) ? orderCurrency : null;
+  const paymentFiat = isFiatCurrency(order.paymentCurrency)
+    ? order.paymentCurrency
+    : null;
 
   return (
     <article className="account-order-card">
@@ -76,8 +122,18 @@ function OrderCard({
         <div>
           <div className="account-order-title-row">
             <span className="account-order-id">#{order.id}</span>
-            <span className={`account-badge ${completed ? "completed" : "pending"}`}>
-              {statusLabel(order.status)}
+            <span
+              className={`account-badge ${
+                completed
+                  ? "completed"
+                  : cancelled
+                    ? "cancelled"
+                    : state === "paid"
+                      ? "paid"
+                      : "pending"
+              }`}
+            >
+              {orderStateLabel(state)}
             </span>
           </div>
           <div className="account-order-date">{formatDate(order.createdAt)}</div>
@@ -87,6 +143,13 @@ function OrderCard({
           <span className="account-order-total-value">
             {formatGP(order.totalGP)} GP
           </span>
+          {displayFiat && (
+            <GpConversion
+              totalGP={order.totalGP}
+              currency={displayFiat}
+              className="account-order-conversion"
+            />
+          )}
         </div>
       </header>
 
@@ -133,18 +196,78 @@ function OrderCard({
 
       <div className="account-order-payment">
         <span>Payment</span>
-        <span>
-          <b>{paymentMethodLabel}</b> · {paid ? "Paid" : "Pending"}
-        </span>
+        {cancelled ? (
+          <span className="account-order-payment-value">
+            <span>
+              <b>Cancelled</b>
+            </span>
+          </span>
+        ) : order.paymentMethod && paymentMethodLabel ? (
+          <span className="account-order-payment-value">
+            <PaymentMethodIcon method={order.paymentMethod} size="xs" />
+            <span>
+              <b>{paymentMethodLabel}</b> ·{" "}
+              {order.paymentStatus === "paid"
+                ? "Paid"
+                : completed
+                  ? "Completed"
+                  : "Pending payment"}
+            </span>
+          </span>
+        ) : (
+          <span className="account-order-payment-value">
+            <span>
+              <b>Pending payment</b> · choose a method
+            </span>
+          </span>
+        )}
       </div>
 
+      {paymentFiat && order.paymentAmount != null && (
+        <div className="account-order-payment-conversion">
+          <GpConversion
+            totalGP={order.totalGP}
+            currency={paymentFiat}
+            amount={order.paymentAmount}
+            ratePerMillion={order.paymentRate ?? undefined}
+          />
+        </div>
+      )}
+
       <footer className="account-order-foot">
-        {!completed && (
+        {pendingPayment && (
+          <>
+            <p className="account-order-note">
+              This order is pending payment. Choose a payment method to pay, or
+              cancel it if you no longer want it. This order counts toward your
+              lifetime spend once completed.
+            </p>
+            <PendingOrderActions
+              orderId={order.id}
+              initialMethod={order.paymentMethod}
+              initialPaymentUrl={order.paymentUrl}
+              initialPaymentCurrency={order.paymentCurrency}
+              initialPaymentAmount={order.paymentAmount}
+              initialPaymentRate={order.paymentRate}
+              totalGP={order.totalGP}
+              orderCurrency={orderCurrency}
+              signedIn
+              canCancel
+            />
+          </>
+        )}
+
+        {state === "paid" && (
           <p className="account-order-note">
-            {paid
-              ? "Payment received. We'll get started on your order."
-              : "We'll confirm your order once payment is received."}{" "}
-            This order counts toward your lifetime spend once completed.
+            Payment received. We&apos;ll get started on your order. Paid orders
+            can&apos;t be cancelled. This order counts toward your lifetime
+            spend once completed.
+          </p>
+        )}
+
+        {cancelled && (
+          <p className="account-order-note">
+            This order was cancelled. No payment is required.
           </p>
         )}
 
@@ -194,9 +317,23 @@ function OrderCard({
   );
 }
 
-export default async function AccountPage() {
+export default async function AccountPage({
+  searchParams,
+}: {
+  searchParams: Promise<AccountSearchParams>;
+}) {
   const sessionUser = await getSessionUser();
   if (!sessionUser) redirect("/auth/sign-in?redirectTo=/account");
+
+  const params = await searchParams;
+  const linkedProvider =
+    params.linked === "discord" || params.linked === "google"
+      ? params.linked
+      : null;
+  const linkedNotice = linkedProvider
+    ? `${providerLabel(linkedProvider)} is now linked to your account. You can use either sign-in method to open it.`
+    : null;
+  const linkError = mapLinkError(params.error, params.link);
 
   const { account, userRow } = await getAccountSummary(sessionUser);
   const orders = await listUserOrders(userRow.id);
@@ -259,20 +396,49 @@ export default async function AccountPage() {
           </div>
         </div>
 
+        {(linkedNotice || linkError) && (
+          <div
+            className={`account-link-notice${linkError ? " error" : ""}`}
+            role={linkError ? "alert" : "status"}
+          >
+            {linkError ?? linkedNotice}
+          </div>
+        )}
+
         <div className="account-profile-details">
           <div className="account-profile-row">
             <span className="account-profile-label">Discord</span>
-            {user.discordUsername ? (
-              <span className="account-profile-value linked">
-                @{user.discordUsername} · linked
-              </span>
-            ) : user.discordLinked ? (
-              <span className="account-profile-value linked">Linked</span>
-            ) : (
-              <span className="account-profile-value muted">
-                Not linked yet
-              </span>
-            )}
+            <div className="account-profile-link-row">
+              {user.discordUsername ? (
+                <span className="account-profile-value linked">
+                  @{user.discordUsername} · linked
+                </span>
+              ) : user.discordLinked ? (
+                <span className="account-profile-value linked">Linked</span>
+              ) : (
+                <>
+                  <span className="account-profile-value muted">
+                    Not linked yet
+                  </span>
+                  <AccountLinkProvider provider="discord" />
+                </>
+              )}
+            </div>
+          </div>
+          <div className="account-profile-row">
+            <span className="account-profile-label">Google</span>
+            <div className="account-profile-link-row">
+              {user.googleLinked ? (
+                <span className="account-profile-value linked">Linked</span>
+              ) : (
+                <>
+                  <span className="account-profile-value muted">
+                    Not linked yet
+                  </span>
+                  <AccountLinkProvider provider="google" />
+                </>
+              )}
+            </div>
           </div>
           <div className="account-profile-row">
             <span className="account-profile-label">Completed orders</span>
@@ -284,10 +450,12 @@ export default async function AccountPage() {
           </div>
         </div>
 
-        {!user.discordLinked && (
+        {(!user.discordLinked || !user.googleLinked) && (
           <p className="account-profile-hint">
-            Signing in with Discord verifies your username and automatically
-            links any past guest orders placed with it.
+            Link the sign-in methods you use so Discord and Google open this
+            same account, orders and loyalty progress. Linking Discord also
+            verifies your username and automatically claims any past guest
+            orders placed with it.
           </p>
         )}
       </section>

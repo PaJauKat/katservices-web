@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { headers } from "next/headers";
 import Image from "next/image";
 import Link from "next/link";
 import Stars from "@/components/Stars";
@@ -15,10 +16,90 @@ import {
 
 export const dynamic = "force-dynamic";
 
-export const metadata: Metadata = {
-  title: `Thank you | ${STORE.name}`,
-  robots: { index: false, follow: false },
-};
+async function resolveBaseUrl(): Promise<string> {
+  const configured = (process.env.APP_URL ?? "").trim().replace(/\/+$/, "");
+  if (configured) return configured;
+  const h = await headers();
+  const host = h.get("x-forwarded-host") ?? h.get("host");
+  if (!host) return "";
+  const proto =
+    h.get("x-forwarded-proto") ??
+    (host.startsWith("localhost") || host.startsWith("127.0.0.1")
+      ? "http"
+      : "https");
+  return `${proto}://${host}`;
+}
+
+function reviewMetaDescription(order: OrderRecord): string {
+  const items = order.items
+    .slice(0, 8)
+    .map(
+      (item) =>
+        `${item.name}${item.meta ? ` (${item.meta})` : ""} x${item.qty}`
+    );
+  if (order.items.length > 8) items.push(`+${order.items.length - 8} more`);
+  const description = [
+    `Order #${order.id} completed`,
+    items.length > 0 ? `Services: ${items.join(", ")}` : null,
+    `Total: ${formatGP(order.totalGP)} GP`,
+  ]
+    .filter((line): line is string => Boolean(line))
+    .join("\n");
+  return description.length > 420
+    ? `${description.slice(0, 417)}...`
+    : description;
+}
+
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ token: string }>;
+}): Promise<Metadata> {
+  const { token } = await params;
+  const lookup = await getOrderByReviewToken(token).catch(() => null);
+  const available = Boolean(
+    lookup &&
+      (lookup.order.review ||
+        (lookup.order.status === "completed" &&
+          new Date(lookup.tokenRecord.expiresAt).getTime() > Date.now()))
+  );
+
+  if (!lookup || !available) {
+    return {
+      title: `Review link unavailable | ${STORE.name}`,
+      description: "This review link is invalid or has expired.",
+      robots: { index: false, follow: false },
+    };
+  }
+
+  const order = lookup.order;
+  const baseUrl = await resolveBaseUrl();
+  const title = `Order #${order.id} completed | ${STORE.name}`;
+  const description = reviewMetaDescription(order);
+  const images = order.images.slice(0, 4).map((img) => ({
+    url: `${baseUrl}/api/review/${encodeURIComponent(token)}/media/${img.id}`,
+    alt: img.alt || `Order #${order.id} proof of completion`,
+  }));
+
+  return {
+    title,
+    description,
+    robots: { index: false, follow: false },
+    openGraph: {
+      title,
+      description,
+      type: "website",
+      siteName: STORE.name,
+      images: images.length > 0 ? images : undefined,
+    },
+    twitter: {
+      card: images.length > 0 ? "summary_large_image" : "summary",
+      title,
+      description,
+      images: images.length > 0 ? images.map((img) => img.url) : undefined,
+    },
+  };
+}
 
 function KatarinaThanks({ alt }: { alt: string }) {
   return (
@@ -266,8 +347,8 @@ export default async function ReviewPage({
               <span className="review-panel-kicker">YOUR FEEDBACK</span>
               <h2 className="review-panel-title">How did we do?</h2>
               <p className="review-panel-sub">
-                Your review will appear on our public reviews page with a
-                Verified order badge once approved.
+                Your review will appear right away on our public reviews page
+                with a Verified order badge.
               </p>
             </div>
             <ReviewForm

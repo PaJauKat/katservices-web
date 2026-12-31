@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { requireAdmin } from "@/lib/admin-auth";
-import { isValidOrderId, setOrderPaymentStatus } from "@/lib/reviews";
+import { isValidOrderId, readOrder, setOrderPaymentStatus } from "@/lib/reviews";
 import { isPaymentStatus } from "@/lib/payment-types";
 
 export async function PATCH(
@@ -25,6 +25,17 @@ export async function PATCH(
 
   if (!isPaymentStatus(status)) {
     return NextResponse.json({ ok: false, error: "Invalid payment status." }, { status: 400 });
+  }
+
+  const existing = await readOrder(id);
+  if (!existing) {
+    return NextResponse.json({ ok: false, error: "Order not found." }, { status: 404 });
+  }
+  if (existing.status === "cancelled") {
+    return NextResponse.json(
+      { ok: false, error: "Cancelled orders can't change payment status." },
+      { status: 409 }
+    );
   }
 
   const order = await setOrderPaymentStatus(id, status);
