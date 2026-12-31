@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useShop } from "@/components/ShopProvider";
 import CurrencySelector from "@/components/CurrencySelector";
@@ -33,6 +33,15 @@ export default function CheckoutForm() {
   const [statusMsg, setStatusMsg] = useState("");
   const [account, setAccount] = useState<AccountSummary | null>(null);
   const [accountChecked, setAccountChecked] = useState(false);
+  const orderPlacedRef = useRef(false);
+
+  // Clear the cart only after the checkout page unmounts, so the customer
+  // never sees the "empty cart" screen flash before the order page loads.
+  useEffect(() => {
+    return () => {
+      if (orderPlacedRef.current) clearCart();
+    };
+  }, [clearCart]);
 
   useEffect(() => {
     let active = true;
@@ -76,7 +85,7 @@ export default function CheckoutForm() {
       });
       const data = (await res.json().catch(() => ({}))) as OrderResponse;
       if (data.ok && data.orderId) {
-        clearCart();
+        orderPlacedRef.current = true;
         router.push(`/order/${encodeURIComponent(data.orderId)}`);
         return;
       }

@@ -102,12 +102,14 @@ export default async function OrderStatusPage({
         <span>←</span> Back to store
       </Link>
       <div className="cart-page-done checkout-success">
-        <div
-          className={`checkout-success-icon${paid ? "" : " pending"}`}
-          aria-hidden="true"
-        >
-          {paid ? "✓" : cancelled ? "×" : "…"}
-        </div>
+        {(paid || cancelled) && (
+          <div
+            className={`checkout-success-icon${paid ? "" : " pending"}`}
+            aria-hidden="true"
+          >
+            {paid ? "✓" : "×"}
+          </div>
+        )}
         <h1 className="section-title">{heading}</h1>
         <p className="cart-page-done-text">
           Order <b>#{order.id}</b> · {formatGP(order.totalGP)} GP
