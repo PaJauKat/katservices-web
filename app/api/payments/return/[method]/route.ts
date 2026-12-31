@@ -11,7 +11,45 @@ function redirectToOrder(origin: string, orderId: string, paid: boolean) {
     `/order/${encodeURIComponent(orderId)}?${paid ? "paid=1" : "pending=1"}`,
     origin
   );
-  return NextResponse.redirect(target);
+  // 303 forces the browser to follow up with a GET. Flow returns via a POST
+  // from the browser, so a 307 here would re-POST to the order page (405).
+  return NextResponse.redirect(target, 303);
+}
+
+async function readFlowToken(req: Request): Promise<string> {
+  const url = new URL(req.url);
+  const fromQuery = (url.searchParams.get("token") ?? "").trim();
+  if (fromQuery) return fromQuery;
+  if (req.method !== "POST") return "";
+
+  const contentType = (req.headers.get("content-type") ?? "").toLowerCase();
+  if (contentType.includes("application/json")) {
+    const body = (await req.json().catch(() => null)) as {
+      token?: unknown;
+    } | null;
+    return typeof body?.token === "string" ? body.token.trim() : "";
+  }
+  if (contentType.includes("multipart/form-data")) {
+    const form = await req.formData().catch(() => null);
+    const value = form?.get("token");
+    return typeof value === "string" ? value.trim() : "";
+  }
+  // Flow's browser return is application/x-www-form-urlencoded with `token=...`.
+  const raw = await req.text().catch(() => "");
+  return (new URLSearchParams(raw).get("token") ?? "").trim();
+}
+
+async function handleFlowReturn(req: Request, origin: string) {
+  const token = await readFlowToken(req);
+  if (!token) return NextResponse.redirect(new URL("/", origin), 303);
+  const status = await getFlowPaymentStatus(token);
+  const orderId = status?.commerceOrder ?? "";
+  if (!isValidOrderId(orderId)) {
+    return NextResponse.redirect(new URL("/", origin), 303);
+  }
+  const paid = status?.status === 2;
+  if (paid) await setOrderPaymentStatus(orderId, "paid");
+  return redirectToOrder(origin, orderId, paid);
 }
 
 export async function GET(
@@ -75,17 +113,15 @@ export async function GET(
   }
 
   if (method === "flow") {
-    const token = (url.searchParams.get("token") ?? "").trim();
-    if (!token) return NextResponse.redirect(new URL("/", origin));
-    const status = await getFlowPaymentStatus(token);
-    const orderId = status?.commerceOrder ?? "";
-    if (!isValidOrderId(orderId)) {
-      return NextResponse.redirect(new URL("/", origin));
-    }
-    const paid = status?.status === 2;
-    if (paid) await setOrderPaymentStatus(orderId, "paid");
-    return redirectToOrder(origin, orderId, paid);
+    return handleFlowReturn(req, origin);
   }
 
-  return NextResponse.redirect(new URL("/", origin));
+  return NextResponse.redirect(new URL("/", origin), 303);
+}
+
+// Flow redirects the payer back to urlReturn with a browser POST
+// (application/x-www-form-urlencoded, body `token=...`), not a GET.
+export async function POST(req: Request) {
+  const url = new URL(req.url);
+  return handleFlowReturn(req, url.origin);
 }
