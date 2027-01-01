@@ -7575,14 +7575,16 @@ button {
 }
 
 .ranking-podium {
-	display: grid;
-	grid-template-columns: repeat(3, minmax(0, 1fr));
-	gap: 16px;
+	display: flex;
+	justify-content: center;
 	align-items: stretch;
+	gap: 16px;
 	padding-top: 10px;
 }
 .ranking-podium-card {
 	position: relative;
+	flex: 1 1 0;
+	max-width: 340px;
 	display: flex;
 	flex-direction: column;
 	align-items: center;
@@ -7621,8 +7623,7 @@ button {
 	box-shadow: 0 22px 46px rgba(0, 0, 0, 0.38);
 }
 .ranking-podium-card.podium-1 {
-	grid-column: 2;
-	grid-row: 1;
+	order: 2;
 	padding-top: 26px;
 	background:
 		radial-gradient(circle at 50% 0%, rgba(255, 209, 102, 0.17), transparent 48%),
@@ -7633,8 +7634,8 @@ button {
 	transform: translateY(-8px);
 }
 .ranking-podium-card.podium-1:hover { transform: translateY(-11px); }
-.ranking-podium-card.podium-2 { grid-column: 1; grid-row: 1; }
-.ranking-podium-card.podium-3 { grid-column: 3; grid-row: 1; }
+.ranking-podium-card.podium-2 { order: 1; }
+.ranking-podium-card.podium-3 { order: 3; }
 .ranking-podium-card.is-me {
 	background:
 		radial-gradient(circle at 50% 0%, rgba(255, 42, 85, 0.18), transparent 50%),
@@ -8304,22 +8305,27 @@ button {
 	.ranking-hero-sub { margin-left: auto; margin-right: auto; }
 	.ranking-info-grid { grid-template-columns: 1fr; }
 	.ranking-settings-body { grid-template-columns: 1fr; }
-	.ranking-podium { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 
 @media (max-width: 760px) {
 	.ranking-podium {
-		grid-template-columns: 1fr;
+		flex-direction: column;
+		align-items: stretch;
 		gap: 12px;
 		padding-top: 0;
 	}
+	.ranking-podium-card,
 	.ranking-podium-card.podium-1,
 	.ranking-podium-card.podium-2,
 	.ranking-podium-card.podium-3 {
-		grid-column: auto;
-		grid-row: auto;
+		order: initial;
+		flex: none;
+		max-width: none;
 		transform: none;
 	}
+	.ranking-podium-card.podium-1 { order: 1; }
+	.ranking-podium-card.podium-2 { order: 2; }
+	.ranking-podium-card.podium-3 { order: 3; }
 	.ranking-podium-card.podium-1:hover { transform: translateY(-3px); }
 	.ranking-table-head { display: none; }
 	.ranking-row {
