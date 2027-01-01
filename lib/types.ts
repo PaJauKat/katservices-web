@@ -39,4 +39,6 @@ export interface CartEntry {
   type?: string | null;
   kills?: number | null;
   alsoCompletes?: string[] | null;
+  /** Present on CA tier packs: one cart item containing many CA tasks. */
+  bundle?: import("@/lib/ca-bundles").CartBundleInfo | null;
 }

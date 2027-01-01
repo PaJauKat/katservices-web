@@ -2,9 +2,22 @@
 
 import Image from "next/image";
 import { useEffect, useMemo, useState } from "react";
+import { useShop } from "@/components/ShopProvider";
 import caDataRaw from "@/data/final_data.json";
-import { computeCartBreakdown, countTaskPrice, isStaticPriceTask, type KillCounts } from "@/lib/pricing";
+import {
+  computeCartBreakdown,
+  countTaskPrice,
+  isStaticPriceTask,
+  type KillCounts,
+  type PricedCartEntry,
+} from "@/lib/pricing";
 import { isTeamTask, type CaRequirements } from "@/lib/ca";
+import {
+  bundleRangeLabel,
+  caTierKey,
+  caTierOrder,
+  type BundleTaskDetail,
+} from "@/lib/ca-bundles";
 import type { CartEntry } from "@/lib/types";
 
 interface CAData {
@@ -144,6 +157,7 @@ function formatPrice(val: number): string {
 }
 
 export default function CaTierCalculator() {
+  const { addBundleToCart, toast, openCart } = useShop();
   const [rsn, setRsn] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -166,6 +180,9 @@ export default function CaTierCalculator() {
   const [sortKey, setSortKey] = useState("custom_score");
   const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
   const [mode, setMode] = useState<"suggested" | "no-do">("suggested");
+  const [packFromTier, setPackFromTier] = useState("HARD");
+  const [packToTier, setPackToTier] = useState("MASTER");
+  const [packOpen, setPackOpen] = useState(false);
 
   /** Precio dinamico (GP) si la task es count con base del boss, si no null.
    *  Los bosses Awakened tienen precio fijo y no usan base x kills. */
@@ -236,6 +253,10 @@ export default function CaTierCalculator() {
     if (!hasResult || !value) return;
     const normalized = normalizeTargetTier(value, currentTier);
     setTargetTier(normalized);
+    setPackToTier(normalized);
+    setPackFromTier((prev) =>
+      getTierOrder(prev) > getTierOrder(normalized) ? normalized : prev
+    );
     updateSuggestions(normalized, incompleteTasks, completedPts);
   };
 
@@ -301,6 +322,9 @@ export default function CaTierCalculator() {
       setTargetTier(selected);
       setCompletedPts(pts);
       updateSuggestions(selected, pending, pts);
+      setPackFromTier(current === "Ninguno" ? "EASY" : current);
+      setPackToTier(selected);
+      setPackOpen(false);
 
       setSortKey("custom_score");
       setSortDir("desc");
@@ -358,6 +382,131 @@ export default function CaTierCalculator() {
   }, [hasResult, mode, suggestedTasks, tierFilter, search, sortKey, sortDir]);
 
   const listTotal = mode === "no-do" ? teamTasks.length : suggestedTasks.length;
+
+  // Tier Pack: todas las tareas individuales (no grupales) del rango
+  // seleccionado que el jugador todavía no tiene completadas, vendidas como
+  // un solo ítem del carrito con su detalle expandible.
+  const pack = useMemo(() => {
+    if (!hasResult) return null;
+    const fromIdx = getTierOrder(packFromTier);
+    const toIdx = getTierOrder(packToTier);
+    const completedIds = new Set(completedTasks.map((task) => task.wiki_ca_id));
+    const tasks = caData
+      .filter((ca) => {
+        const idx = getTierOrder(ca.tier.trim().toUpperCase());
+        return (
+          idx >= fromIdx &&
+          idx <= toIdx &&
+          !teamTaskIds.has(ca.wiki_ca_id) &&
+          !completedIds.has(ca.wiki_ca_id)
+        );
+      })
+      .sort((a, b) => {
+        const ta = getTierOrder(a.tier.trim().toUpperCase());
+        const tb = getTierOrder(b.tier.trim().toUpperCase());
+        if (ta !== tb) return ta - tb;
+        const boss = (a.monster || "General").localeCompare(b.monster || "General");
+        return boss !== 0 ? boss : a.name.localeCompare(b.name);
+      });
+
+    if (tasks.length === 0) {
+      return {
+        details: [] as BundleTaskDetail[],
+        taskIds: [] as string[],
+        totalGP: 0,
+        totalPts: 0,
+        tierGroups: [] as Array<{ tier: string; tasks: BundleTaskDetail[] }>,
+      };
+    }
+
+    const entries: CartEntry[] = tasks.map((ca) => ({
+      id: String(ca.wiki_ca_id),
+      text: ca.name,
+      option: ca.monster,
+      content: ca.tier,
+      intPrice: Math.round((ca.price ?? 0) * 1_000_000),
+      qty: 1,
+      type: ca.type,
+      kills: ca.kills,
+      alsoCompletes: ca.also_completes,
+    }));
+    const breakdown = computeCartBreakdown(entries, killCounts);
+    const pricedById = new Map<string, PricedCartEntry>();
+    for (const group of breakdown.groups) {
+      for (const task of group.tasks) pricedById.set(task.id, task);
+    }
+    const details: BundleTaskDetail[] = tasks.map((ca) => {
+      const id = String(ca.wiki_ca_id);
+      const priced = pricedById.get(id);
+      return {
+        wikiCaId: ca.wiki_ca_id,
+        name: ca.name,
+        boss: ca.monster || "General",
+        tier: ca.tier,
+        pts: ca.pts,
+        qty: 1,
+        gp: priced ? priced.effGP : Math.round((ca.price ?? 0) * 1_000_000),
+        type: ca.type ?? null,
+        kills: ca.kills ?? null,
+        coveredBy: priced?.coveredBy ?? null,
+      };
+    });
+    const grouped = new Map<string, BundleTaskDetail[]>();
+    for (const detail of details) {
+      const key = caTierKey(detail.tier) || "OTHER";
+      const list = grouped.get(key) ?? [];
+      list.push(detail);
+      grouped.set(key, list);
+    }
+    const tierGroups = Array.from(grouped.entries())
+      .sort(([a], [b]) => {
+        const oa = caTierOrder(a);
+        const ob = caTierOrder(b);
+        return (oa < 0 ? 99 : oa) - (ob < 0 ? 99 : ob);
+      })
+      .map(([tier, tierTasks]) => ({ tier, tasks: tierTasks }));
+
+    return {
+      details,
+      taskIds: details.map((detail) => String(detail.wikiCaId)),
+      totalGP: breakdown.totalGP,
+      totalPts: tasks.reduce((acc, ca) => acc + ca.pts, 0),
+      tierGroups,
+    };
+  }, [hasResult, packFromTier, packToTier, completedTasks, killCounts]);
+
+  const onPackFromChange = (value: string) => {
+    setPackFromTier(value);
+    if (getTierOrder(value) > getTierOrder(packToTier)) setPackToTier(value);
+  };
+
+  const onPackToChange = (value: string) => {
+    setPackToTier(value);
+    if (getTierOrder(value) < getTierOrder(packFromTier)) setPackFromTier(value);
+  };
+
+  const handleAddPack = () => {
+    if (!pack || pack.details.length === 0) return;
+    addBundleToCart({
+      fromTier: packFromTier,
+      toTier: packToTier,
+      taskIds: pack.taskIds,
+      taskCount: pack.details.length,
+      tasks: pack.details,
+      totalGP: pack.totalGP,
+      rsn: rsn.trim() || null,
+    });
+    toast(
+      <>
+        Tier Pack agregado al carrito:{" "}
+        <span className="accent">
+          {bundleRangeLabel(packFromTier, packToTier)} ·{" "}
+          {pack.details.length} tareas
+        </span>
+      </>
+    );
+    openCart();
+  };
 
   const handleSort = (key: string) => {
     if (sortKey === key) {
@@ -522,6 +671,132 @@ export default function CaTierCalculator() {
               <span className="kpi-footer-text">En suministros / servicios recomendados · Kill Count y Stamina: base del boss × kills (con tus kills del hiscore descontadas)</span>
             </div>
           </div>
+        )}
+
+        {hasResult && pack && (
+          <section className="ca-pack-card">
+            <div className="ca-pack-glow" aria-hidden="true" />
+            <div className="ca-pack-top">
+              <div className="ca-pack-info">
+                <span className="ca-pack-kicker">TIER PACK · 1 SOLO ÍTEM EN EL CARRITO</span>
+                <h3 className="ca-pack-title">
+                  <span>{bundleRangeLabel(packFromTier, packToTier)}</span>
+                  <span className="ca-pack-count">{pack.details.length} tareas</span>
+                </h3>
+                <p className="ca-pack-sub">
+                  Todas las tareas individuales de ese rango que aún no tienes
+                  completadas (sin grupales). Se agrega como un solo ítem y el
+                  detalle completo queda disponible aquí y dentro del carrito.
+                </p>
+              </div>
+              <div className="ca-pack-price">
+                <span className="ca-pack-price-label">Precio del pack</span>
+                <strong>{formatPrice(pack.totalGP / 1_000_000)}</strong>
+                <span className="ca-pack-price-meta">
+                  {pack.totalPts.toLocaleString("en-US")} pts · con tus kills del hiscore
+                </span>
+              </div>
+            </div>
+
+            <div className="ca-pack-range">
+              <label className="ca-pack-select">
+                <span>Desde</span>
+                <select
+                  value={packFromTier}
+                  onChange={(e) => onPackFromChange(e.target.value)}
+                >
+                  {tierKeys.map((tier) => (
+                    <option
+                      key={tier}
+                      value={tier}
+                      disabled={getTierOrder(tier) > getTierOrder(packToTier)}
+                    >
+                      {TIER_LABELS[tier]}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <span className="ca-pack-arrow" aria-hidden="true">
+                →
+              </span>
+              <label className="ca-pack-select">
+                <span>Hasta</span>
+                <select
+                  value={packToTier}
+                  onChange={(e) => onPackToChange(e.target.value)}
+                >
+                  {tierKeys.map((tier) => (
+                    <option
+                      key={tier}
+                      value={tier}
+                      disabled={getTierOrder(tier) < getTierOrder(packFromTier)}
+                    >
+                      {TIER_LABELS[tier]}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <div className="ca-pack-actions">
+                <button
+                  type="button"
+                  className="btn btn-primary ca-pack-add"
+                  onClick={handleAddPack}
+                  disabled={pack.details.length === 0}
+                >
+                  <span>
+                    {pack.details.length === 0
+                      ? "No hay tareas disponibles"
+                      : "Agregar Tier Pack al carrito"}
+                  </span>
+                  {pack.details.length > 0 && <span aria-hidden="true">→</span>}
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-secondary ca-pack-detail-btn"
+                  onClick={() => setPackOpen((value) => !value)}
+                  aria-expanded={packOpen}
+                  disabled={pack.details.length === 0}
+                >
+                  <span>
+                    {packOpen
+                      ? "Ocultar detalle"
+                      : `Ver las ${pack.details.length} tareas`}
+                  </span>
+                  <span aria-hidden="true">{packOpen ? "↑" : "↓"}</span>
+                </button>
+              </div>
+            </div>
+
+            {packOpen && pack.details.length > 0 && (
+              <div className="ca-pack-detail">
+                {pack.tierGroups.map(({ tier, tasks }) => (
+                  <div className="ca-pack-tier" key={tier}>
+                    <div className="ca-pack-tier-head">
+                      <span className={`tier-pill ${tier.toLowerCase()}`}>
+                        <span className="dot"></span>
+                        {TIER_LABELS[tier as keyof typeof TIER_LABELS] ?? tier}
+                      </span>
+                      <span>{tasks.length} tareas</span>
+                    </div>
+                    <ul className="ca-pack-task-list">
+                      {tasks.map((task, idx) => (
+                        <li key={`${task.wikiCaId}-${idx}`}>
+                          <span className="ca-pack-task-name">{task.name}</span>
+                          <span className="ca-pack-task-boss">{task.boss}</span>
+                          <span className="ca-pack-task-pts">+{task.pts}</span>
+                          {task.coveredBy && (
+                            <span className="ca-pack-task-tag">
+                              incl. with {task.coveredBy}
+                            </span>
+                          )}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
         )}
 
         {hasResult && (

@@ -11,7 +11,8 @@
     "db:generate": "drizzle-kit generate",
     "db:migrate": "tsx scripts/db-migrate.ts",
     "db:migrate-blobs": "tsx scripts/migrate-blob-to-db.ts",
-    "db:studio": "drizzle-kit studio"
+    "db:studio": "drizzle-kit studio",
+    "ca:sync-plugin-map": "node scripts/sync-ca-plugin-map.mjs"
   },
   "dependencies": {
     "@neon/auth": "^0.10.0",
@@ -26,6 +27,7 @@
     "react-dom": "^19.0.0"
   },
   "devDependencies": {
+    "@abextm/cache2": "^0.1.11",
     "@types/node": "^22.10.7",
     "@types/pg": "^8.23.1",
     "@types/react": "^19.0.7",

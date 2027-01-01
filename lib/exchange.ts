@@ -122,6 +122,11 @@ export function formatMoneyWithCode(value: number, currency: FiatCurrency): stri
 }
 
 export function formatCurrency(gp: number, currency: CurrencyCode, live?: LiveRates): string {
-  if (currency === "GP") return `${fmt(gp / 1_000_000, 1)}M gp`;
+  if (currency === "GP") {
+    if (Math.abs(gp) >= 1_000_000_000) {
+      return `${fmt(gp / 1_000_000_000, 2)}B gp`;
+    }
+    return `${fmt(gp / 1_000_000, 1)}M gp`;
+  }
   return formatMoney(gpToCurrency(gp, currency, live), currency);
 }

@@ -13,6 +13,12 @@ import type { CartEntry, CurrencyCode, ServiceItem } from "@/lib/types";
 import type { GearItem } from "@/data/gear";
 import { fetchLiveRates, type LiveRates } from "@/lib/exchange";
 import { computeCartBreakdown, type CartGroup, type KillCounts } from "@/lib/pricing";
+import {
+  bundleCartId,
+  bundleItemTitle,
+  isBundleCartId,
+  type CartBundleInfo,
+} from "@/lib/ca-bundles";
 
 export type KillsStatus = "idle" | "loading" | "done" | "error";
 
@@ -21,6 +27,8 @@ interface ShopState {
   cartGroups: CartGroup[];
   addToCart: (item: ServiceItem) => boolean;
   addGearToCart: (item: GearItem, note: string | null, modKey: string, totalGP: number) => void;
+  /** Adds a CA tier pack as a single cart item, replacing any previous pack. */
+  addBundleToCart: (bundle: CartBundleInfo) => void;
   removeFromCart: (id: string) => void;
   updateQty: (id: string, delta: number) => void;
   clearCart: () => void;
@@ -202,6 +210,15 @@ export function ShopProvider({ children }: { children: React.ReactNode }) {
         added = false;
         return prev;
       }
+      const includedInPack = prev.some((e) =>
+        e.bundle?.tasks?.some(
+          (task) => task.name === item.text && task.boss === item.option
+        )
+      );
+      if (includedInPack) {
+        added = false;
+        return prev;
+      }
       return [
         ...prev,
         {
@@ -250,11 +267,40 @@ export function ShopProvider({ children }: { children: React.ReactNode }) {
     []
   );
 
+  const addBundleToCart = useCallback((bundle: CartBundleInfo) => {
+    const id = bundleCartId(bundle.fromTier, bundle.toTier);
+    const includedNames = new Set(
+      bundle.tasks.map((task) => `${task.boss}::${task.name}`)
+    );
+    setCart((prev) => {
+      // One tier pack at a time; drop individual tasks already covered by it.
+      const without = prev.filter((e) => {
+        if (isBundleCartId(e.id) || e.bundle) return false;
+        if (e.option === "Gear" || e.id.startsWith("gear-")) return true;
+        return !includedNames.has(`${e.option}::${e.text}`);
+      });
+      return [
+        ...without,
+        {
+          id,
+          text: bundleItemTitle(bundle.fromTier, bundle.toTier),
+          option: "Tier Packs",
+          content: `${bundle.fromTier} → ${bundle.toTier}`,
+          intPrice: bundle.totalGP,
+          qty: 1,
+          type: "Bundle",
+          bundle,
+        },
+      ];
+    });
+  }, []);
+
   const removeFromCart = useCallback((id: string) => {
     setCart((prev) => prev.filter((e) => e.id !== id));
   }, []);
 
   const updateQty = useCallback((id: string, delta: number) => {
+    if (isBundleCartId(id)) return;
     setCart((prev) =>
       prev
         .map((e) => (e.id === id ? { ...e, qty: Math.min(99, Math.max(0, e.qty + delta)) } : e))
@@ -289,6 +335,7 @@ export function ShopProvider({ children }: { children: React.ReactNode }) {
     cartGroups,
     addToCart,
     addGearToCart,
+    addBundleToCart,
     removeFromCart,
     updateQty,
     clearCart,

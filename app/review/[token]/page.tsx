@@ -8,6 +8,7 @@ import ReviewGallery from "@/components/ReviewGallery";
 import DiscordButton from "@/components/DiscordButton";
 import { STORE } from "@/lib/config";
 import { getOrderByReviewToken } from "@/lib/reviews";
+import { bundleRangeLabel, decodeBundleMeta } from "@/lib/ca-bundles";
 import {
   formatDiscountPercent,
   formatGP,
@@ -30,13 +31,24 @@ async function resolveBaseUrl(): Promise<string> {
   return `${proto}://${host}`;
 }
 
+function itemMetaLabel(meta: string | null | undefined): string | null {
+  const bundle = decodeBundleMeta(meta);
+  if (bundle) {
+    return `${bundle.taskCount} tasks · ${bundleRangeLabel(
+      bundle.fromTier,
+      bundle.toTier
+    )}`;
+  }
+  return meta ?? null;
+}
+
 function reviewMetaDescription(order: OrderRecord): string {
   const items = order.items
     .slice(0, 8)
-    .map(
-      (item) =>
-        `${item.name}${item.meta ? ` (${item.meta})` : ""} x${item.qty}`
-    );
+    .map((item) => {
+      const meta = itemMetaLabel(item.meta);
+      return `${item.name}${meta ? ` (${meta})` : ""} x${item.qty}`;
+    });
   if (order.items.length > 8) items.push(`+${order.items.length - 8} more`);
   const description = [
     `Order #${order.id} completed`,
@@ -162,18 +174,21 @@ function OrderSummaryCard({ order }: { order: OrderRecord }) {
         <h2 className="review-panel-title">What you bought</h2>
       </div>
       <ul className="review-order-items">
-        {order.items.map((item, idx) => (
-          <li className="review-order-item" key={`${item.name}-${idx}`}>
-            <div className="review-item-main">
-              <span className="review-item-name">{item.name}</span>
-              {item.meta && <span className="review-item-meta">{item.meta}</span>}
-            </div>
-            <div className="review-item-right">
-              <span className="review-item-qty">x{item.qty}</span>
-              <span className="review-item-price">{formatGP(item.lineGP)} GP</span>
-            </div>
-          </li>
-        ))}
+        {order.items.map((item, idx) => {
+          const meta = itemMetaLabel(item.meta);
+          return (
+            <li className="review-order-item" key={`${item.name}-${idx}`}>
+              <div className="review-item-main">
+                <span className="review-item-name">{item.name}</span>
+                {meta && <span className="review-item-meta">{meta}</span>}
+              </div>
+              <div className="review-item-right">
+                <span className="review-item-qty">x{item.qty}</span>
+                <span className="review-item-price">{formatGP(item.lineGP)} GP</span>
+              </div>
+            </li>
+          );
+        })}
       </ul>
       {order.discountGP > 0 && (
         <>

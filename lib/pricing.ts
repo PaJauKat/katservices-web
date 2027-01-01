@@ -146,11 +146,12 @@ export function computeCartBreakdown(
 
     let group = index.get(key);
     if (!group) {
+      const baseGP = isGear ? 0 : getBossBaseGP(key);
       group = {
         key,
         isGear,
-        baseGP: isGear ? 0 : getBossBaseGP(key),
-        chargeBase: !isGear,
+        baseGP,
+        chargeBase: !isGear && baseGP > 0,
         tasks: [],
         tasksTotalGP: 0,
       };

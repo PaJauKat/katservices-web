@@ -4,6 +4,7 @@ import AdminDashboard from "@/components/AdminDashboard";
 import { isAdmin, isAdminConfigured } from "@/lib/admin-auth";
 import { getTiers } from "@/lib/loyalty";
 import { listOrders } from "@/lib/reviews";
+import { summarizeTasksTrackerExport } from "@/lib/tasks-tracker-export";
 
 export const dynamic = "force-dynamic";
 
@@ -22,5 +23,14 @@ export default async function AdminPage() {
     return <AdminLogin configured={true} />;
   }
   const [orders, tiers] = await Promise.all([listOrders(), getTiers()]);
-  return <AdminDashboard orders={orders} tiers={tiers} />;
+  const tasksTrackerExports = Object.fromEntries(
+    orders.map((order) => [order.id, summarizeTasksTrackerExport(order)])
+  );
+  return (
+    <AdminDashboard
+      orders={orders}
+      tiers={tiers}
+      tasksTrackerExports={tasksTrackerExports}
+    />
+  );
 }

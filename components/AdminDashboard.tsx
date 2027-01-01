@@ -9,8 +9,15 @@ import AdminReviewBox, {
   type AdminReviewPatch,
 } from "@/components/AdminReviewBox";
 import AdminTiers from "@/components/AdminTiers";
+import OrderItemsList from "@/components/OrderItemsList";
 import PaymentMethodIcon from "@/components/PaymentMethodIcon";
 import GpConversion from "@/components/GpConversion";
+import {
+  orderExportFilename,
+  tasksTrackerDataFilename,
+  tasksTrackerRouteFilename,
+} from "@/lib/export-filenames";
+import type { TasksTrackerExportSummary } from "@/lib/tasks-tracker-export";
 import {
   formatDiscountPercent,
   formatGP,
@@ -87,6 +94,7 @@ interface OrderCardProps {
   busy: string | null;
   error?: string;
   copied: string;
+  tasksTracker?: TasksTrackerExportSummary;
   onComplete: (id: string, regenerate?: boolean) => void;
   onUpload: (id: string, files: File[], existingCount: number) => void;
   onDeleteImage: (id: string, imageId: string) => void;
@@ -96,7 +104,7 @@ interface OrderCardProps {
   onDeleteOrder: (id: string) => void | Promise<void>;
   onCopy: (
     id: string,
-    label: "link" | "msg_en" | "msg_es",
+    label: "link" | "msg_en" | "msg_es" | "route" | "task-data" | "order",
     text: string
   ) => void;
   onPaymentStatus: (id: string, status: PaymentStatus) => void;
@@ -114,6 +122,7 @@ function OrderCard({
   busy,
   error,
   copied,
+  tasksTracker,
   onComplete,
   onUpload,
   onDeleteImage,
@@ -128,6 +137,10 @@ function OrderCard({
   const completed = state === "completed";
   const cancelled = state === "cancelled";
   const paid = order.paymentStatus === "paid";
+  const [exportBusy, setExportBusy] = useState<
+    "route" | "task-data" | "order" | null
+  >(null);
+  const [jsonError, setJsonError] = useState("");
   const paymentMethodLabel = order.paymentMethod
     ? PAYMENT_METHOD_LABELS[order.paymentMethod] ?? order.paymentMethod
     : null;
@@ -142,6 +155,37 @@ function OrderCard({
   const tokenExpired = order.reviewTokenExpiresAt
     ? new Date(order.reviewTokenExpiresAt).getTime() <= Date.now()
     : false;
+
+  const copyExportJson = async (
+    format: "route" | "task-data" | "order"
+  ) => {
+    if (exportBusy) return;
+    setExportBusy(format);
+    setJsonError("");
+    try {
+      const res = await fetch(
+        `/api/admin/orders/${order.id}/export?format=${format}`,
+        { cache: "no-store" }
+      );
+      if (!res.ok) {
+        const data = (await res.json().catch(() => ({}))) as {
+          error?: string;
+        };
+        throw new Error(data.error ?? "No se pudo generar el JSON.");
+      }
+      const text = await res.text();
+      onCopy(order.id, format, text);
+    } catch (err) {
+      setJsonError(
+        err instanceof Error ? err.message : "No se pudo generar el JSON."
+      );
+    } finally {
+      setExportBusy(null);
+    }
+  };
+
+  const hasPluginTasks = (tasksTracker?.mappedCount ?? 0) > 0;
+  const hasAnyCaTasks = (tasksTracker?.taskCount ?? 0) > 0;
 
   return (
     <article className="admin-order">
@@ -241,18 +285,102 @@ function OrderCard({
         </div>
       )}
 
-      <div className="admin-items">
-        {order.items.map((item, idx) => (
-          <div className="admin-item-row" key={`${item.name}-${idx}`}>
-            <div className="admin-item-main">
-              <span className="admin-item-name">{item.name}</span>
-              {item.meta && <span className="admin-item-meta">{item.meta}</span>}
-            </div>
-            <span className="admin-item-qty">x{item.qty}</span>
-            <span className="admin-item-price">{formatGP(item.lineGP)} GP</span>
-          </div>
-        ))}
-      </div>
+      <OrderItemsList items={order.items} variant="admin" />
+
+      {hasPluginTasks ? (
+        <div className="admin-order-export">
+          <span className="admin-export-title">Tasks Tracker (RuneLite)</span>
+          <a
+            className="admin-btn"
+            href={`/api/admin/orders/${order.id}/export?format=route&download=1`}
+            download={tasksTrackerRouteFilename(order.id)}
+          >
+            Descargar ruta
+          </a>
+          <button
+            type="button"
+            className="admin-btn"
+            onClick={() => copyExportJson("route")}
+            disabled={exportBusy !== null}
+          >
+            {copied === `${order.id}:route`
+              ? "¡Ruta copiada!"
+              : exportBusy === "route"
+                ? "Generando..."
+                : "Copiar ruta"}
+          </button>
+          <a
+            className="admin-btn"
+            href={`/api/admin/orders/${order.id}/export?format=task-data&download=1`}
+            download={tasksTrackerDataFilename(order.id)}
+          >
+            Descargar datos
+          </a>
+          <button
+            type="button"
+            className="admin-btn"
+            onClick={() => copyExportJson("task-data")}
+            disabled={exportBusy !== null}
+          >
+            {copied === `${order.id}:task-data`
+              ? "¡Datos copiados!"
+              : exportBusy === "task-data"
+                ? "Generando..."
+                : "Copiar datos"}
+          </button>
+          <span className="admin-help">
+            En RuneLite: Tasks Tracker → <b>Import → Custom Route</b> con la
+            ruta (recomendado, no destructivo) o <b>Import → Task Data</b> con
+            los datos (marca las tareas como tracked). También llegan adjuntos
+            al aviso de Discord.
+            {tasksTracker && tasksTracker.unresolvedCount > 0
+              ? ` ⚠️ ${tasksTracker.unresolvedCount} tarea(s) sin ID compatible con el plugin.`
+              : ""}
+          </span>
+        </div>
+      ) : (
+        <div className="admin-order-export">
+          {hasAnyCaTasks && (
+            <span className="admin-export-title">Tasks Tracker (RuneLite)</span>
+          )}
+          {hasAnyCaTasks && (
+            <span className="admin-help">
+              ⚠️ {tasksTracker?.taskCount} tarea(s) CA sin ID compatible con el
+              plugin. Ejecuta <code>npm run ca:sync-plugin-map</code>.
+            </span>
+          )}
+          <a
+            className="admin-btn"
+            href={`/api/admin/orders/${order.id}/export?format=order&download=1`}
+            download={orderExportFilename(order.id)}
+          >
+            Descargar resumen JSON
+          </a>
+          <button
+            type="button"
+            className="admin-btn"
+            onClick={() => copyExportJson("order")}
+            disabled={exportBusy !== null}
+          >
+            {copied === `${order.id}:order`
+              ? "¡Resumen copiado!"
+              : exportBusy === "order"
+                ? "Generando..."
+                : "Copiar resumen JSON"}
+          </button>
+          {!hasAnyCaTasks && (
+            <span className="admin-help">
+              Datos completos del pedido. Los pedidos de Combat Achievements
+              muestran aquí la ruta y datos para el plugin.
+            </span>
+          )}
+        </div>
+      )}
+      {jsonError && (
+        <div className="order-status error admin-order-error" role="alert">
+          {jsonError}
+        </div>
+      )}
 
       {cancelled ? (
         <div className="admin-order-actions">
@@ -508,9 +636,11 @@ function OrderCard({
 export default function AdminDashboard({
   orders,
   tiers,
+  tasksTrackerExports,
 }: {
   orders: OrderRecord[];
   tiers: LoyaltyTier[];
+  tasksTrackerExports: Record<string, TasksTrackerExportSummary>;
 }) {
   const router = useRouter();
   const [origin, setOrigin] = useState("");
@@ -801,7 +931,7 @@ export default function AdminDashboard({
 
   const copyText = async (
     orderId: string,
-    label: "link" | "msg_en" | "msg_es",
+    label: "link" | "msg_en" | "msg_es" | "route" | "task-data" | "order",
     text: string
   ) => {
     try {
@@ -925,6 +1055,7 @@ export default function AdminDashboard({
               busy={busy}
               error={errors[order.id]}
               copied={copied}
+              tasksTracker={tasksTrackerExports[order.id]}
               onComplete={markCompleted}
               onUpload={openRedactor}
               onDeleteImage={deleteImage}

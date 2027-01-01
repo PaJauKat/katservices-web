@@ -20,6 +20,12 @@ interface GpConversionProps {
   ratePerMillion?: number | null;
   rateLive?: boolean | null;
   className?: string;
+  /**
+   * "flow" (default) shows "X GP → $Y USD".
+   * "fiat" shows only the fiat amount + rate info, useful when the GP total
+   * is already displayed right next to it.
+   */
+  mode?: "flow" | "fiat";
 }
 
 /**
@@ -35,6 +41,7 @@ export default function GpConversion({
   ratePerMillion,
   rateLive,
   className,
+  mode = "flow",
 }: GpConversionProps) {
   const shop = useShop();
   const rates = liveRates ?? shop.liveRates;
@@ -52,15 +59,34 @@ export default function GpConversion({
     ? "Live rate via kat-data"
     : "Approximate offline rate";
   const tooltip = `${rateTitle}: 1M OSRS GP = ${rateLabel} · ${rateSource}`;
+  const fiatOnly = mode === "fiat";
+  const estimated = amount == null;
 
   return (
-    <span className={`gp-conversion${className ? ` ${className}` : ""}`}>
+    <span
+      className={`gp-conversion${fiatOnly ? " gp-conversion--fiat" : ""}${
+        className ? ` ${className}` : ""
+      }`}
+    >
       <span className="gp-conversion-flow" title={tooltip}>
-        <span className="gp-conversion-gp">{gpLabel}</span>
-        <span className="gp-conversion-arrow" aria-hidden="true">
-          →
-        </span>
-        <span className="gp-conversion-fiat">{fiatLabel}</span>
+        {fiatOnly ? (
+          <>
+            {estimated && (
+              <span className="gp-conversion-approx" aria-hidden="true">
+                ≈
+              </span>
+            )}
+            <span className="gp-conversion-fiat">{fiatLabel}</span>
+          </>
+        ) : (
+          <>
+            <span className="gp-conversion-gp">{gpLabel}</span>
+            <span className="gp-conversion-arrow" aria-hidden="true">
+              →
+            </span>
+            <span className="gp-conversion-fiat">{fiatLabel}</span>
+          </>
+        )}
       </span>
       <span
         className="gp-conversion-info"

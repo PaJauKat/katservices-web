@@ -26,7 +26,7 @@ interface AccountResponse {
 
 export default function CheckoutForm() {
   const router = useRouter();
-  const { cart, clearCart, cartTotalGP, currency, ratesLive } = useShop();
+  const { cart, clearCart, cartTotalGP, currency, ratesLive, rsn } = useShop();
 
   const [contact, setContact] = useState("");
   const [status, setStatus] = useState<"idle" | "loading" | "error">("idle");
@@ -81,6 +81,7 @@ export default function CheckoutForm() {
           contact: contact.trim(),
           currency,
           items: cart,
+          rsn: rsn.trim() || undefined,
         }),
       });
       const data = (await res.json().catch(() => ({}))) as OrderResponse;

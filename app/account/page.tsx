@@ -1,28 +1,16 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import AccountOrderCard from "@/components/AccountOrderCard";
 import AccountSignOut from "@/components/AccountSignOut";
 import AccountDiscordSync from "@/components/AccountDiscordSync";
 import AccountLinkProvider from "@/components/AccountLinkProvider";
-import PaymentMethodIcon from "@/components/PaymentMethodIcon";
-import PendingOrderActions from "@/components/PendingOrderActions";
-import GpConversion from "@/components/GpConversion";
-import Stars from "@/components/Stars";
 import TierShowcase from "@/components/TierShowcase";
 import { STORE } from "@/lib/config";
 import { getSessionUser } from "@/lib/auth/session";
 import { listUserOrders } from "@/lib/reviews";
 import { getAccountSummary } from "@/lib/users";
-import {
-  formatDiscountPercent,
-  formatGP,
-  getOrderState,
-  orderStateLabel,
-  type OrderRecord,
-  type ReviewStatus,
-} from "@/lib/review-types";
-import { PAYMENT_METHOD_LABELS } from "@/lib/payment-types";
-import { isFiatCurrency, parseCurrency } from "@/lib/exchange";
+import { formatGP } from "@/lib/review-types";
 
 export const dynamic = "force-dynamic";
 
@@ -80,241 +68,6 @@ function formatDate(iso: string): string {
   } catch {
     return iso.slice(0, 10);
   }
-}
-
-function reviewStatusLabel(status: ReviewStatus): string {
-  if (status === "approved") return "Review published";
-  if (status === "hidden") return "Review hidden";
-  return "Review pending approval";
-}
-
-function OrderCard({
-  order,
-  tierColor,
-}: {
-  order: OrderRecord;
-  tierColor: string;
-}) {
-  const state = getOrderState(order);
-  const completed = state === "completed";
-  const cancelled = state === "cancelled";
-  const pendingPayment = state === "pending_payment";
-  const token = order.reviewToken || "";
-  const tokenValid = Boolean(
-    token &&
-      order.reviewTokenExpiresAt &&
-      new Date(order.reviewTokenExpiresAt).getTime() > Date.now()
-  );
-  const review = order.review;
-  const hasDiscount = order.discountBps > 0 && order.discountGP > 0;
-  const paymentMethodLabel = order.paymentMethod
-    ? PAYMENT_METHOD_LABELS[order.paymentMethod] ?? order.paymentMethod
-    : null;
-  const orderCurrency = parseCurrency(order.currency);
-  const displayFiat = isFiatCurrency(orderCurrency) ? orderCurrency : null;
-  const paymentFiat = isFiatCurrency(order.paymentCurrency)
-    ? order.paymentCurrency
-    : null;
-
-  return (
-    <article className="account-order-card">
-      <header className="account-order-head">
-        <div>
-          <div className="account-order-title-row">
-            <span className="account-order-id">#{order.id}</span>
-            <span
-              className={`account-badge ${
-                completed
-                  ? "completed"
-                  : cancelled
-                    ? "cancelled"
-                    : state === "paid"
-                      ? "paid"
-                      : "pending"
-              }`}
-            >
-              {orderStateLabel(state)}
-            </span>
-          </div>
-          <div className="account-order-date">{formatDate(order.createdAt)}</div>
-        </div>
-        <div className="account-order-total">
-          <span className="account-order-total-label">Total</span>
-          <span className="account-order-total-value">
-            {formatGP(order.totalGP)} GP
-          </span>
-          {displayFiat && (
-            <GpConversion
-              totalGP={order.totalGP}
-              currency={displayFiat}
-              className="account-order-conversion"
-            />
-          )}
-        </div>
-      </header>
-
-      <ul className="account-order-items">
-        {order.items.map((item, idx) => (
-          <li key={`${item.name}-${idx}`} className="account-order-item">
-            <div className="account-order-item-main">
-              <span className="account-order-item-name">{item.name}</span>
-              {item.meta && (
-                <span className="account-order-item-meta">{item.meta}</span>
-              )}
-            </div>
-            <span className="account-order-item-qty">x{item.qty}</span>
-            <span className="account-order-item-price">
-              {formatGP(item.lineGP ?? 0)} GP
-            </span>
-          </li>
-        ))}
-      </ul>
-
-      <div className="account-order-totals">
-        {hasDiscount && (
-          <>
-            <div className="account-order-total-line">
-              <span>Subtotal</span>
-              <span>{formatGP(order.subtotalGP)} GP</span>
-            </div>
-            <div
-              className="account-order-total-line discount"
-              style={{ color: tierColor }}
-            >
-              <span>
-                Loyalty discount ({formatDiscountPercent(order.discountBps)})
-              </span>
-              <span>-{formatGP(order.discountGP)} GP</span>
-            </div>
-          </>
-        )}
-        <div className="account-order-total-line strong">
-          <span>Total</span>
-          <span>{formatGP(order.totalGP)} GP</span>
-        </div>
-      </div>
-
-      <div className="account-order-payment">
-        <span>Payment</span>
-        {cancelled ? (
-          <span className="account-order-payment-value">
-            <span>
-              <b>Cancelled</b>
-            </span>
-          </span>
-        ) : order.paymentMethod && paymentMethodLabel ? (
-          <span className="account-order-payment-value">
-            <PaymentMethodIcon method={order.paymentMethod} size="xs" />
-            <span>
-              <b>{paymentMethodLabel}</b> ·{" "}
-              {order.paymentStatus === "paid"
-                ? "Paid"
-                : completed
-                  ? "Completed"
-                  : "Pending payment"}
-            </span>
-          </span>
-        ) : (
-          <span className="account-order-payment-value">
-            <span>
-              <b>Pending payment</b> · choose a method
-            </span>
-          </span>
-        )}
-      </div>
-
-      {paymentFiat && order.paymentAmount != null && (
-        <div className="account-order-payment-conversion">
-          <GpConversion
-            totalGP={order.totalGP}
-            currency={paymentFiat}
-            amount={order.paymentAmount}
-            ratePerMillion={order.paymentRate ?? undefined}
-          />
-        </div>
-      )}
-
-      <footer className="account-order-foot">
-        {pendingPayment && (
-          <>
-            <p className="account-order-note">
-              This order is pending payment. Choose a payment method to pay, or
-              cancel it if you no longer want it. This order counts toward your
-              lifetime spend once completed.
-            </p>
-            <PendingOrderActions
-              orderId={order.id}
-              initialMethod={order.paymentMethod}
-              initialPaymentUrl={order.paymentUrl}
-              initialPaymentCurrency={order.paymentCurrency}
-              initialPaymentAmount={order.paymentAmount}
-              initialPaymentRate={order.paymentRate}
-              totalGP={order.totalGP}
-              orderCurrency={orderCurrency}
-              signedIn
-              canCancel
-            />
-          </>
-        )}
-
-        {state === "paid" && (
-          <p className="account-order-note">
-            Payment received. We&apos;ll get started on your order. Paid orders
-            can&apos;t be cancelled. This order counts toward your lifetime
-            spend once completed.
-          </p>
-        )}
-
-        {cancelled && (
-          <p className="account-order-note">
-            This order was cancelled. No payment is required.
-          </p>
-        )}
-
-        {completed && review && (
-          <div className="account-order-review">
-            <div className="account-order-review-top">
-              <Stars rating={review.rating} size="sm" />
-              <span className={`account-review-pill ${review.status}`}>
-                {reviewStatusLabel(review.status)}
-              </span>
-            </div>
-            <p className="account-order-review-text">
-              &ldquo;{review.feedback}&rdquo;
-            </p>
-            {tokenValid && (
-              <Link
-                href={`/review/${encodeURIComponent(token)}`}
-                className="btn btn-secondary btn-sm"
-              >
-                View review page
-              </Link>
-            )}
-          </div>
-        )}
-
-        {completed && !review && tokenValid && (
-          <div className="account-order-review-cta">
-            <p className="account-order-note">
-              Your order is complete! Share your experience to help other
-              players.
-            </p>
-            <Link
-              href={`/review/${encodeURIComponent(token)}`}
-              className="btn btn-primary btn-sm"
-            >
-              <span>Leave a review</span>
-              <span aria-hidden="true">→</span>
-            </Link>
-          </div>
-        )}
-
-        {completed && !review && !tokenValid && (
-          <p className="account-order-note">Your order is complete.</p>
-        )}
-      </footer>
-    </article>
-  );
 }
 
 export default async function AccountPage({
@@ -495,7 +248,7 @@ export default async function AccountPage({
         ) : (
           <div className="account-orders">
             {orders.map((order) => (
-              <OrderCard
+              <AccountOrderCard
                 key={order.id}
                 order={order}
                 tierColor={tier.current.color}

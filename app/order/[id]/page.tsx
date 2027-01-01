@@ -6,6 +6,7 @@ import { getSessionUser } from "@/lib/auth/session";
 import { syncAccountUser } from "@/lib/users";
 import PaymentMethodIcon from "@/components/PaymentMethodIcon";
 import PendingOrderActions from "@/components/PendingOrderActions";
+import OrderItemsList from "@/components/OrderItemsList";
 import GpConversion from "@/components/GpConversion";
 import { PAYMENT_METHOD_LABELS } from "@/lib/payment-types";
 import { formatGP, getOrderState } from "@/lib/review-types";
@@ -152,15 +153,7 @@ export default async function OrderStatusPage({
               ratePerMillion={order.paymentRate ?? undefined}
             />
           )}
-          <ul className="payment-lines">
-            {order.items.map((item, index) => (
-              <li key={`${item.name}-${index}`}>
-                {item.name}
-                {item.qty > 1 ? ` ×${item.qty}` : ""} —{" "}
-                {formatGP(item.lineGP)} GP
-              </li>
-            ))}
-          </ul>
+          <OrderItemsList items={order.items} variant="order" collapseAfter={10} />
           {pendingPayment && canManage && (
             <p className="payment-note">
               {confirming
