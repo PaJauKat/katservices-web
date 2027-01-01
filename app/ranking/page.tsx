@@ -85,7 +85,7 @@ export default async function RankingPage() {
       {topTen.length === 0 ? (
         <div className="ranking-empty">
           <Image
-            src="/images/tiers/adventurer.webp"
+            src="/images/tiers/iron.webp"
             alt=""
             width={128}
             height={128}

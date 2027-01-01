@@ -28,8 +28,8 @@ them manually and do not call `betterAuth()` in app code.
   server-side in `POST /api/order`; guests always pay the subtotal.
 - Tier key, discount and total are snapshotted on the order, so later tier
   changes only affect new orders.
-- Default tiers seeded by the migration: Adventurer 0 GP / 0%, Veteran 250M /
-  5%, Elite 1B / 10%, Master 3B / 15%, Legend 10B / 20%. Admins can edit name,
+- Default tiers seeded by the migration: Iron 0 GP / 0%, Mithril 250M /
+  5%, Adamant 1B / 10%, Runite 3B / 15%, Dragon 10B / 20%. Admins can edit name,
   threshold, discount, description and active state from `/admin`.
 
 ### Public GP ranking

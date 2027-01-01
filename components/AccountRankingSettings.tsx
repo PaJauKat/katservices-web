@@ -123,7 +123,7 @@ export default function AccountRankingSettings({
           </p>
         </div>
         <Image
-          src="/images/tiers/adventurer.webp"
+          src="/images/tiers/iron.webp"
           alt=""
           width={88}
           height={88}

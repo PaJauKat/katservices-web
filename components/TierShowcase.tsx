@@ -11,15 +11,15 @@ function withAlpha(hex: string, alpha: string): string {
 }
 
 const TIER_EMOTES: Record<string, string> = {
-  adventurer: "/images/tiers/adventurer.webp",
-  veteran: "/images/tiers/veteran.webp",
-  elite: "/images/tiers/elite.webp",
-  master: "/images/tiers/master.webp",
-  legend: "/images/tiers/legend.webp",
+  iron: "/images/tiers/iron.webp",
+  mithril: "/images/tiers/mithril.webp",
+  adamant: "/images/tiers/adamant.webp",
+  runite: "/images/tiers/runite.webp",
+  dragon: "/images/tiers/dragon.webp",
 };
 
 function tierEmote(key: string): string {
-  return TIER_EMOTES[key] ?? TIER_EMOTES.adventurer;
+  return TIER_EMOTES[key] ?? TIER_EMOTES.iron;
 }
 
 export default function TierShowcase({
