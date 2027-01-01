@@ -6,10 +6,10 @@ import AccountSignOut from "@/components/AccountSignOut";
 import AccountDiscordSync from "@/components/AccountDiscordSync";
 import AccountLinkProvider from "@/components/AccountLinkProvider";
 import AccountRankingSettings from "@/components/AccountRankingSettings";
+import AccountUsernameEditor from "@/components/AccountUsernameEditor";
 import TierShowcase from "@/components/TierShowcase";
 import { STORE } from "@/lib/config";
 import { getSessionUser } from "@/lib/auth/session";
-import { getRankingProgress } from "@/lib/ranking";
 import { listUserOrders } from "@/lib/reviews";
 import { getAccountSummary } from "@/lib/users";
 import { formatGP } from "@/lib/review-types";
@@ -91,10 +91,7 @@ export default async function AccountPage({
   const linkError = mapLinkError(params.error, params.link);
 
   const { account, userRow } = await getAccountSummary(sessionUser);
-  const [orders, rankingProgress] = await Promise.all([
-    listUserOrders(userRow.id),
-    getRankingProgress(userRow.id, account.tier.lifetimeGP),
-  ]);
+  const orders = await listUserOrders(userRow.id);
   const { user, tier, tiers } = account;
 
   const displayName = user.name || user.email?.split("@")[0] || "Player";
@@ -138,7 +135,10 @@ export default async function AccountPage({
             </span>
           )}
           <div className="account-profile-info">
-            <h2 className="account-profile-name">{displayName}</h2>
+            <AccountUsernameEditor
+              initialUsername={userRow.username ?? ""}
+              displayName={displayName}
+            />
             {user.email && (
               <p className="account-profile-email">{user.email}</p>
             )}
@@ -219,12 +219,10 @@ export default async function AccountPage({
       </section>
 
       <AccountRankingSettings
-        initialUsername={userRow.username ?? ""}
+        username={userRow.username ?? ""}
         initialAnonymous={userRow.rankingAnonymous}
         hiddenFromRanking={userRow.rankingHidden}
         fallbackName={userRow.name || userRow.discordUsername || "Player"}
-        lifetimeGP={tier.lifetimeGP}
-        rankingProgress={rankingProgress}
       />
 
       <TierShowcase tier={tier} tiers={tiers} />

@@ -7982,7 +7982,7 @@ button {
 }
 .ranking-settings-head {
 	display: flex;
-	align-items: flex-start;
+	align-items: center;
 	justify-content: space-between;
 	gap: 18px;
 }
@@ -8003,12 +8003,9 @@ button {
 	box-shadow: 0 12px 28px rgba(0, 0, 0, 0.32);
 }
 .ranking-settings-body {
-	display: grid;
-	grid-template-columns: minmax(0, 1.08fr) minmax(0, 0.92fr);
-	gap: 22px;
-	align-items: start;
-	margin-top: 18px;
-	padding-top: 18px;
+	display: block;
+	margin-top: 16px;
+	padding-top: 16px;
 	border-top: 1px solid var(--border-subtle);
 }
 .ranking-settings-form {
@@ -8016,6 +8013,74 @@ button {
 	flex-direction: column;
 	gap: 14px;
 	min-width: 0;
+}
+
+/* Account username inline editor */
+.account-name-display-row {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	min-width: 0;
+}
+.account-name-display-row .account-profile-name {
+	min-width: 0;
+}
+.account-name-edit-btn {
+	display: grid;
+	place-items: center;
+	width: 28px;
+	height: 28px;
+	flex-shrink: 0;
+	border-radius: 9px;
+	border: 1px solid var(--border-subtle);
+	background: rgba(255, 255, 255, 0.04);
+	color: var(--text-secondary);
+	transition: all 0.2s ease;
+}
+.account-name-edit-btn:hover {
+	color: var(--gold);
+	border-color: rgba(255, 209, 102, 0.35);
+	background: rgba(255, 209, 102, 0.08);
+}
+.account-name-edit-btn:focus-visible {
+	outline: 2px solid var(--crimson);
+	outline-offset: 2px;
+}
+.account-name-form {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	min-width: 0;
+}
+.account-name-form-row {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 6px;
+}
+.account-name-input {
+	width: min(100%, 190px);
+	padding: 8px 11px;
+	border-radius: 10px;
+	border: 1px solid var(--border-subtle);
+	background: rgba(7, 10, 16, 0.55);
+	color: var(--text-primary);
+	font-family: var(--font-title);
+	font-size: 0.95rem;
+	font-weight: 700;
+	outline: none;
+	transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+.account-name-input:focus {
+	border-color: rgba(255, 42, 85, 0.55);
+	box-shadow: 0 0 0 3px rgba(255, 42, 85, 0.12);
+}
+.account-name-input:disabled { opacity: 0.6; }
+.account-name-error {
+	color: #ff9aad;
+	font-size: 0.72rem;
+	font-weight: 600;
+	line-height: 1.45;
 }
 .ranking-field {
 	display: flex;
@@ -8072,15 +8137,16 @@ button {
 	min-width: 0;
 }
 .ranking-privacy-options {
-	display: flex;
-	flex-direction: column;
-	gap: 8px;
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: 10px;
 }
 .ranking-privacy-option {
 	display: flex;
-	align-items: flex-start;
+	align-items: center;
 	gap: 10px;
-	padding: 11px 13px;
+	min-width: 0;
+	padding: 13px 16px;
 	border-radius: 14px;
 	border: 1px solid var(--border-subtle);
 	background: rgba(255, 255, 255, 0.025);
@@ -8097,9 +8163,29 @@ button {
 	box-shadow: 0 0 0 1px rgba(255, 42, 85, 0.12);
 }
 .ranking-privacy-option input[type="radio"] {
-	margin-top: 3px;
+	margin: 0;
 	accent-color: var(--crimson);
 	flex-shrink: 0;
+}
+.ranking-privacy-preview {
+	min-width: 0;
+	font-family: var(--font-title);
+	font-size: 1.02rem;
+	font-weight: 800;
+	line-height: 1.25;
+	overflow-wrap: anywhere;
+}
+.ranking-privacy-preview.anonymous { color: #c9b3ff; }
+.ranking-privacy-preview.public { color: var(--text-primary); }
+.ranking-hidden-note {
+	padding: 8px 12px;
+	border-radius: 11px;
+	border: 1px solid rgba(148, 163, 184, 0.25);
+	background: rgba(148, 163, 184, 0.08);
+	color: #cbd5e1;
+	font-size: 0.76rem;
+	font-weight: 600;
+	line-height: 1.5;
 }
 .ranking-privacy-icon {
 	display: grid;
@@ -8322,7 +8408,6 @@ button {
 	.ranking-hero-content { text-align: center; }
 	.ranking-hero-sub { margin-left: auto; margin-right: auto; }
 	.ranking-info-grid { grid-template-columns: 1fr; }
-	.ranking-settings-body { grid-template-columns: 1fr; }
 }
 
 @media (max-width: 760px) {
@@ -8399,6 +8484,7 @@ button {
 	.ranking-settings-card { padding: 18px; }
 	.ranking-settings-head { flex-direction: column-reverse; align-items: flex-start; }
 	.ranking-settings-mascot { width: 64px; height: 64px; }
+	.ranking-privacy-options { grid-template-columns: 1fr; }
 	.ranking-podium-avatar { width: 58px; height: 58px; }
 	.ranking-podium-card.podium-1 .ranking-podium-avatar { width: 66px; height: 66px; }
 	.ranking-preview-stats { grid-template-columns: 1fr; }

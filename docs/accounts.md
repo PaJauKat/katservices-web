@@ -45,9 +45,10 @@ spent on **completed** orders:
   the username (or account name if no username is set): it keeps only the first
   letter and replaces the rest with asterisks, for example `KatPlayer` becomes
   `K********`. Email, Discord and RuneScape names are not displayed.
-- `/account` shows a live preview of how the player appears on the ranking
-  (masked username or public username), their current position, and makes it
-  clear that accounts with 0 GP are not shown.
+- `/account` lets the player edit their username from the pencil next to the
+  profile name and choose between the masked anonymous preview (`K********`)
+  and the public username preview. The `Ranking profile` card keeps only those
+  two preview options plus save/view-ranking actions.
 - `PATCH /api/account/profile` updates `username` and `rankingAnonymous` for
   the signed-in account.
 - `users.ranking_hidden` (migration `0007_add_ranking_hidden`) removes an account
