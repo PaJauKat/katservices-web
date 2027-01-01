@@ -5,9 +5,11 @@ import AccountOrderCard from "@/components/AccountOrderCard";
 import AccountSignOut from "@/components/AccountSignOut";
 import AccountDiscordSync from "@/components/AccountDiscordSync";
 import AccountLinkProvider from "@/components/AccountLinkProvider";
+import AccountRankingSettings from "@/components/AccountRankingSettings";
 import TierShowcase from "@/components/TierShowcase";
 import { STORE } from "@/lib/config";
 import { getSessionUser } from "@/lib/auth/session";
+import { getRankingAlias, getRankingProgress } from "@/lib/ranking";
 import { listUserOrders } from "@/lib/reviews";
 import { getAccountSummary } from "@/lib/users";
 import { formatGP } from "@/lib/review-types";
@@ -89,8 +91,12 @@ export default async function AccountPage({
   const linkError = mapLinkError(params.error, params.link);
 
   const { account, userRow } = await getAccountSummary(sessionUser);
-  const orders = await listUserOrders(userRow.id);
+  const [orders, rankingProgress] = await Promise.all([
+    listUserOrders(userRow.id),
+    getRankingProgress(account.tier.lifetimeGP),
+  ]);
   const { user, tier, tiers } = account;
+  const rankingAlias = getRankingAlias(userRow.id);
 
   const displayName = user.name || user.email?.split("@")[0] || "Player";
   const firstName = displayName.split(/\s+/)[0];
@@ -212,6 +218,14 @@ export default async function AccountPage({
           </p>
         )}
       </section>
+
+      <AccountRankingSettings
+        initialUsername={userRow.username ?? ""}
+        initialAnonymous={userRow.rankingAnonymous}
+        alias={rankingAlias}
+        lifetimeGP={tier.lifetimeGP}
+        rankingProgress={rankingProgress}
+      />
 
       <TierShowcase tier={tier} tiers={tiers} />
 

@@ -67,12 +67,8 @@ export async function GET(
       return NextResponse.redirect(new URL("/", origin));
     }
     const existing = await readOrder(orderId);
-    if (!existing || existing.status === "cancelled") {
-      return redirectToOrder(
-        origin,
-        orderId,
-        existing?.paymentStatus === "paid"
-      );
+    if (!existing) {
+      return redirectToOrder(origin, orderId, false);
     }
     if (token) {
       const ok = await capturePaypalOrder(token, orderId);

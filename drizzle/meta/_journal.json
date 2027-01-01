@@ -36,6 +36,20 @@
       "when": 1798703600000,
       "tag": "0004_order_payment_flow",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1798761600000,
+      "tag": "0005_purge_cancelled_orders",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1798765200000,
+      "tag": "0006_add_ranking_profiles",
+      "breakpoints": true
     }
   ]
 }

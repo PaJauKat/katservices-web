@@ -41,6 +41,8 @@ interface PendingOrderActionsProps {
   /** Open the method picker immediately (used on the public order page). */
   defaultOpen?: boolean;
   signInRedirect?: string;
+  /** Where to navigate after cancelling; defaults to refreshing the current page. */
+  afterCancelHref?: string;
 }
 
 export default function PendingOrderActions({
@@ -56,6 +58,7 @@ export default function PendingOrderActions({
   canCancel = true,
   defaultOpen = false,
   signInRedirect,
+  afterCancelHref,
 }: PendingOrderActionsProps) {
   const router = useRouter();
   const [open, setOpen] = useState(defaultOpen);
@@ -141,7 +144,7 @@ export default function PendingOrderActions({
     if (busy) return;
     if (
       !window.confirm(
-        "Cancel this order? No payment will be required for it."
+        "Cancel this order? It will be permanently deleted and no payment will be required."
       )
     ) {
       return;
@@ -161,7 +164,11 @@ export default function PendingOrderActions({
         throw new Error(data.error ?? "Could not cancel the order.");
       }
       setPayment(null);
-      router.refresh();
+      if (afterCancelHref) {
+        router.replace(afterCancelHref);
+      } else {
+        router.refresh();
+      }
     } catch (err) {
       setError(
         err instanceof Error ? err.message : "Could not cancel the order."

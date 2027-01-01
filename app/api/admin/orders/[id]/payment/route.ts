@@ -31,13 +31,6 @@ export async function PATCH(
   if (!existing) {
     return NextResponse.json({ ok: false, error: "Order not found." }, { status: 404 });
   }
-  if (existing.status === "cancelled") {
-    return NextResponse.json(
-      { ok: false, error: "Cancelled orders can't change payment status." },
-      { status: 409 }
-    );
-  }
-
   const order = await setOrderPaymentStatus(id, status);
   if (!order) {
     return NextResponse.json({ ok: false, error: "Order not found." }, { status: 404 });

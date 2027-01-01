@@ -135,7 +135,6 @@ function OrderCard({
 }: OrderCardProps) {
   const state = getOrderState(order);
   const completed = state === "completed";
-  const cancelled = state === "cancelled";
   const paid = order.paymentStatus === "paid";
   const [exportBusy, setExportBusy] = useState<
     "route" | "task-data" | "order" | null
@@ -202,9 +201,7 @@ function OrderCard({
                 ? "Pendiente de pago"
                 : state === "paid"
                   ? "Pagado"
-                  : state === "completed"
-                    ? "Completado"
-                    : "Cancelado"}
+                  : "Completado"}
             </span>
             {completed && (
               <span className={`admin-badge payment-${order.paymentStatus}`}>
@@ -382,13 +379,7 @@ function OrderCard({
         </div>
       )}
 
-      {cancelled ? (
-        <div className="admin-order-actions">
-          <span className="admin-help">
-            Pedido cancelado por el cliente. No requiere pago ni servicio.
-          </span>
-        </div>
-      ) : !completed ? (
+      {!completed ? (
         <div className="admin-order-actions">
           <button
             type="button"
@@ -645,7 +636,7 @@ export default function AdminDashboard({
   const router = useRouter();
   const [origin, setOrigin] = useState("");
   const [filter, setFilter] = useState<
-    "all" | "pending_payment" | "paid" | "completed" | "cancelled" | "reviews"
+    "all" | "pending_payment" | "paid" | "completed" | "reviews"
   >("all");
   const [busy, setBusy] = useState<string | null>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -956,7 +947,6 @@ export default function AdminDashboard({
   ).length;
   const paidCount = orders.filter((o) => getOrderState(o) === "paid").length;
   const completedCount = orders.filter((o) => getOrderState(o) === "completed").length;
-  const cancelledCount = orders.filter((o) => getOrderState(o) === "cancelled").length;
   const reviewsPending = orders.filter(
     (o) => o.review?.status === "pending"
   ).length;
@@ -966,7 +956,6 @@ export default function AdminDashboard({
     if (filter === "pending_payment") return state === "pending_payment";
     if (filter === "paid") return state === "paid";
     if (filter === "completed") return state === "completed";
-    if (filter === "cancelled") return state === "cancelled";
     if (filter === "reviews") return o.review?.status === "pending";
     return true;
   });
@@ -1024,7 +1013,6 @@ export default function AdminDashboard({
             ["pending_payment", `Pendientes de pago (${pendingPaymentCount})`],
             ["paid", `Pagados (${paidCount})`],
             ["completed", `Completados (${completedCount})`],
-            ["cancelled", `Cancelados (${cancelledCount})`],
             ["reviews", `Reseñas por aprobar (${reviewsPending})`],
           ] as const
         ).map(([key, label]) => (

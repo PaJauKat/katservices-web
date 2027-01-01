@@ -70,8 +70,7 @@ function mapReview(row: ReviewRow): ReviewRecord {
 }
 
 function mapOrderStatus(value: string): OrderStatus {
-  if (value === "completed" || value === "cancelled") return value;
-  return "pending";
+  return value === "completed" ? "completed" : "pending";
 }
 
 function mapOrder(
@@ -618,7 +617,7 @@ export async function setOrderPaymentStatus(
   await db
     .update(orders)
     .set({ paymentStatus: status, updatedAt: new Date() })
-    .where(and(eq(orders.id, orderId), ne(orders.status, "cancelled")));
+    .where(eq(orders.id, orderId));
   return readOrder(orderId);
 }
 
@@ -650,23 +649,66 @@ export async function setOrderPayment(
   return readOrder(orderId);
 }
 
-export async function cancelOrder(
+export type DeleteCancellableOrderResult =
+  | { status: "deleted"; imagePathnames: string[] }
+  | { status: "not_found" }
+  | { status: "paid" }
+  | { status: "completed" };
+
+/**
+ * Cancels an unpaid pending order by deleting it completely.
+ * Items, images and review are removed by ON DELETE CASCADE.
+ */
+export async function deleteCancellableOrder(
   orderId: string
-): Promise<OrderRecord | null> {
-  if (!isValidOrderId(orderId)) return null;
+): Promise<DeleteCancellableOrderResult> {
+  if (!isValidOrderId(orderId)) return { status: "not_found" };
   const db = getDb();
-  await db
-    .update(orders)
-    .set({
-      status: "cancelled",
-      paymentUrl: null,
-      paymentCurrency: null,
-      paymentAmount: null,
-      paymentRate: null,
-      updatedAt: new Date(),
-    })
-    .where(eq(orders.id, orderId));
-  return readOrder(orderId);
+  return db.transaction(
+    async (tx): Promise<DeleteCancellableOrderResult> => {
+      const [current] = await tx
+        .select({ status: orders.status, paymentStatus: orders.paymentStatus })
+        .from(orders)
+        .where(eq(orders.id, orderId))
+        .limit(1);
+      if (!current) return { status: "not_found" };
+      if (current.status === "completed") return { status: "completed" };
+      if (current.paymentStatus === "paid") return { status: "paid" };
+
+      const images = await tx
+        .select({ pathname: orderImages.pathname })
+        .from(orderImages)
+        .where(eq(orderImages.orderId, orderId));
+
+      const deleted = await tx
+        .delete(orders)
+        .where(
+          and(
+            eq(orders.id, orderId),
+            ne(orders.status, "completed"),
+            ne(orders.paymentStatus, "paid")
+          )
+        )
+        .returning({ id: orders.id });
+
+      if (deleted.length === 0) {
+        const [latest] = await tx
+          .select({ status: orders.status, paymentStatus: orders.paymentStatus })
+          .from(orders)
+          .where(eq(orders.id, orderId))
+          .limit(1);
+        if (!latest) return { status: "not_found" };
+        return latest.status === "completed"
+          ? { status: "completed" }
+          : { status: "paid" };
+      }
+
+      return {
+        status: "deleted",
+        imagePathnames: images.map((image) => image.pathname),
+      };
+    }
+  );
 }
 
 export async function getUserLifetimeSpend(userId: string): Promise<number> {

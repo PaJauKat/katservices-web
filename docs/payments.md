@@ -157,14 +157,16 @@ puede:
   generar las instrucciones/link de pago para ese pedido
   (`POST /api/orders/[id]/payment`; también existe el alias de cuenta
   `POST /api/account/orders/[id]/payment`).
-- **Cancelar el pedido**: marcar el pedido como `cancelled` y limpiar su link de
-  pago (`POST /api/orders/[id]/cancel`; alias de cuenta
+- **Cancelar el pedido**: borrar el pedido por completo de la base de datos
+  (`orders`, `order_items`, `order_images` y `reviews` en cascada) y eliminar
+  sus fotos almacenadas (`POST /api/orders/[id]/cancel`; alias de cuenta
   `POST /api/account/orders/[id]/cancel`).
 
 Los pedidos de invitado se gestionan con el ID del pedido desde `/order/[id]`.
 Los pedidos vinculados a una cuenta requieren sesión del dueño. Los pedidos
-pagados o completados no se pueden cancelar. Un pedido cancelado se muestra en
-`/order/[id]`, `/account` y `/admin` con estado `Cancelado` y no pide pago.
+pagados o completados no se pueden cancelar. Al cancelar, el pedido desaparece
+de `/account` y `/admin`, y `/order/[id]` muestra una confirmación de que fue
+cancelado y eliminado.
 
 Los links de pago/instrucciones configurables siguen disponibles para Binance
 Pay, crypto y transferencia bancaria (o como respaldo de las pasarelas).
@@ -172,11 +174,11 @@ Pay, crypto y transferencia bancaria (o como respaldo de las pasarelas).
 ## Admin
 
 En `/admin` cada pedido muestra su estado de ciclo de vida (`Pendiente de pago`
-/ `Pagado` / `Completado` / `Cancelado`), el método elegido y la conversión
-aplicada. El admin puede marcar un pedido como pagado
+/ `Pagado` / `Completado`), el método elegido y la conversión aplicada. El
+admin puede marcar un pedido como pagado
 (`PATCH /api/admin/orders/[id]/payment`) y, una vez pagado, marcarlo como
 completado (`POST /api/admin/orders/[id]/complete`). No se puede completar un
-pedido impago ni modificar un pedido cancelado.
+pedido impago. Los pedidos cancelados se eliminan de la base de datos.
 
 ## Migración
 
@@ -184,7 +186,8 @@ Las migraciones de Drizzle agregan `payment_method`, `payment_status` y
 `payment_url` a `orders` (`0001`/`0002`). La migración `0004` permite
 `payment_method = null` hasta que el cliente elige cómo pagar y agrega el
 snapshot de conversión (`payment_currency`, `payment_amount`, `payment_rate`).
-Aplícala con:
+La migración `0005` elimina los pedidos cancelados que quedaban en la base de
+datos. Aplícalas con:
 
 ```bash
 npm run db:migrate

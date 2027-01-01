@@ -8,7 +8,7 @@ export const metadata: Metadata = {
     "How KatServices collects, uses and protects your account, order and review information.",
 };
 
-const LAST_UPDATED = "December 29, 2026";
+const LAST_UPDATED = "December 31, 2026";
 
 export default function PrivacyPage() {
   return (
@@ -56,6 +56,13 @@ export default function PrivacyPage() {
               on the associated review or admin panel.
             </li>
             <li>
+              <strong>Public ranking profile.</strong> If you have completed
+              orders, your total OSRS GP spent may appear on our public ranking
+              page. You can choose a public username in your account or stay
+              anonymous with a randomly generated codename; your email, Discord
+              username and RuneScape name are never displayed on the ranking.
+            </li>
+            <li>
               <strong>Technical data.</strong> Like most websites, our hosting
               provider processes basic request data (such as IP address,
               browser type and timestamps) to deliver the site, prevent abuse
@@ -71,6 +78,10 @@ export default function PrivacyPage() {
             <li>To process, deliver and support your orders, including contacting you on Discord.</li>
             <li>To calculate loyalty tiers and apply discounts on future orders.</li>
             <li>To display approved reviews on our public reviews page.</li>
+            <li>
+              To display the public GP ranking, using your chosen username or
+              anonymous codename.
+            </li>
             <li>To prevent fraud, abuse and unauthorized access, and to comply with applicable law.</li>
           </ul>
         </section>
@@ -110,10 +121,12 @@ export default function PrivacyPage() {
         <section className="legal-section">
           <h2>6. Your choices</h2>
           <p>
-            You can ask us to access, correct or delete your account
-            information, or to remove your review, by contacting us on Discord
-            at <strong>@{STORE.discord.username}</strong>. Some records may
-            need to be retained for legitimate business or legal reasons.
+            You can change your ranking username or switch between anonymous
+            and public mode anytime from your account page. You can also ask us
+            to access, correct or delete your account information, or to remove
+            your review, by contacting us on Discord at{" "}
+            <strong>@{STORE.discord.username}</strong>. Some records may need to
+            be retained for legitimate business or legal reasons.
           </p>
         </section>
 

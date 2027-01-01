@@ -2,11 +2,12 @@ import { getSessionUser } from "@/lib/auth/session";
 import { syncAccountUser, type UserRow } from "@/lib/users";
 import {
   attachOrderToUser,
-  cancelOrder,
+  deleteCancellableOrder,
   isValidOrderId,
   readOrder,
   setOrderPayment,
 } from "@/lib/reviews";
+import { deleteFile } from "@/lib/storage";
 import {
   buildPaymentInstructions,
   defaultPaymentEmail,
@@ -103,12 +104,6 @@ export async function startOrderPayment(
   if (isAccessError(access)) return access;
   const { order, sessionUser, userRow } = access;
 
-  if (order.status === "cancelled") {
-    return {
-      status: 409,
-      body: { ok: false, error: "This order was cancelled." },
-    };
-  }
   if (order.status === "completed") {
     return {
       status: 409,
@@ -177,9 +172,6 @@ export async function cancelOrderForCustomer(
   if (isAccessError(access)) return access;
   const { order } = access;
 
-  if (order.status === "cancelled") {
-    return { status: 200, body: { ok: true, orderId: order.id } };
-  }
   if (order.status === "completed") {
     return {
       status: 409,
@@ -194,8 +186,27 @@ export async function cancelOrderForCustomer(
   }
 
   try {
-    await cancelOrder(order.id);
-    return { status: 200, body: { ok: true, orderId: order.id } };
+    const result = await deleteCancellableOrder(order.id);
+    if (result.status === "not_found") {
+      return { status: 404, body: { ok: false, error: "Order not found." } };
+    }
+    if (result.status === "completed") {
+      return {
+        status: 409,
+        body: { ok: false, error: "Completed orders can't be cancelled." },
+      };
+    }
+    if (result.status === "paid") {
+      return {
+        status: 409,
+        body: { ok: false, error: "Paid orders can't be cancelled." },
+      };
+    }
+
+    // Best-effort cleanup of private photos stored in Vercel Blob / local disk.
+    await Promise.all(result.imagePathnames.map((pathname) => deleteFile(pathname)));
+
+    return { status: 200, body: { ok: true, orderId: order.id, deleted: true } };
   } catch (err) {
     console.error("Failed to cancel order", err);
     return {

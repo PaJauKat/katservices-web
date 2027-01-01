@@ -24,13 +24,40 @@ export default async function OrderStatusPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ paid?: string; pending?: string; cancelled?: string }>;
+  searchParams: Promise<{
+    paid?: string;
+    pending?: string;
+    cancelled?: string;
+    removed?: string;
+  }>;
 }) {
   const { id } = await params;
   const sp = await searchParams;
   const order = isValidOrderId(id) ? await readOrder(id) : null;
 
   if (!order) {
+    if (isValidOrderId(id) && sp.removed === "1") {
+      return (
+        <>
+          <Link href="/" className="back-link">
+            <span>←</span> Back to store
+          </Link>
+          <div className="cart-page-done checkout-success">
+            <div className="checkout-success-icon pending" aria-hidden="true">
+              ×
+            </div>
+            <h1 className="section-title">Order cancelled</h1>
+            <p className="cart-page-done-text">
+              Order <b>#{id}</b> was cancelled and deleted. No payment is
+              required.
+            </p>
+            <Link href="/" className="btn btn-secondary">
+              Back to store
+            </Link>
+          </div>
+        </>
+      );
+    }
     return (
       <>
         <Link href="/" className="back-link">
@@ -53,7 +80,6 @@ export default async function OrderStatusPage({
 
   const state = getOrderState(order);
   const paid = state === "paid" || state === "completed";
-  const cancelled = state === "cancelled";
   const pendingPayment = state === "pending_payment";
   const confirming = pendingPayment && sp.paid === "1";
   const methodLabel = order.paymentMethod
@@ -83,9 +109,8 @@ export default async function OrderStatusPage({
       new Date(order.reviewTokenExpiresAt).getTime() > Date.now()
   );
 
-  const heading = cancelled
-    ? "Order cancelled"
-    : state === "completed"
+  const heading =
+    state === "completed"
       ? "Order completed"
       : state === "paid"
         ? "Payment received!"
@@ -103,12 +128,9 @@ export default async function OrderStatusPage({
         <span>←</span> Back to store
       </Link>
       <div className="cart-page-done checkout-success">
-        {(paid || cancelled) && (
-          <div
-            className={`checkout-success-icon${paid ? "" : " pending"}`}
-            aria-hidden="true"
-          >
-            {paid ? "✓" : "×"}
+        {paid && (
+          <div className="checkout-success-icon" aria-hidden="true">
+            ✓
           </div>
         )}
         <h1 className="section-title">{heading}</h1>
@@ -136,13 +158,11 @@ export default async function OrderStatusPage({
               )}
             </span>
             <span className={`payment-panel-tag${paid ? " paid" : ""}`}>
-              {cancelled
-                ? "Cancelled"
-                : state === "completed"
-                  ? "Completed"
-                  : state === "paid"
-                    ? "Paid"
-                    : "Pending"}
+              {state === "completed"
+                ? "Completed"
+                : state === "paid"
+                  ? "Paid"
+                  : "Pending"}
             </span>
           </div>
           {paymentFiat && order.paymentAmount != null && (
@@ -180,11 +200,6 @@ export default async function OrderStatusPage({
               This order is completed. Thank you for choosing {STORE.name}!
             </p>
           )}
-          {cancelled && (
-            <p className="payment-note">
-              This order was cancelled. No payment is required.
-            </p>
-          )}
         </div>
 
         {pendingPayment && canManage && (
@@ -202,6 +217,7 @@ export default async function OrderStatusPage({
               canCancel
               defaultOpen
               signInRedirect={`/order/${order.id}`}
+              afterCancelHref={`/order/${encodeURIComponent(order.id)}?removed=1`}
             />
           </div>
         )}

@@ -1,22 +1,17 @@
 import type { PaymentMethodId, PaymentStatus } from "@/lib/payment-types";
 import type { CurrencyCode } from "@/lib/types";
 
-export type OrderStatus = "pending" | "completed" | "cancelled";
+export type OrderStatus = "pending" | "completed";
 
 /**
  * Customer-facing lifecycle derived from `status` + `paymentStatus`:
- * pending_payment -> paid -> completed, or cancelled while pending payment.
+ * pending_payment -> paid -> completed. Cancelling a pending order deletes it.
  */
-export type OrderLifecycleState =
-  | "pending_payment"
-  | "paid"
-  | "completed"
-  | "cancelled";
+export type OrderLifecycleState = "pending_payment" | "paid" | "completed";
 
 export function getOrderState(
   order: Pick<OrderRecord, "status" | "paymentStatus">
 ): OrderLifecycleState {
-  if (order.status === "cancelled") return "cancelled";
   if (order.status === "completed") return "completed";
   if (order.paymentStatus === "paid") return "paid";
   return "pending_payment";
@@ -30,8 +25,6 @@ export function orderStateLabel(state: OrderLifecycleState): string {
       return "Paid";
     case "completed":
       return "Completed";
-    case "cancelled":
-      return "Cancelled";
   }
 }
 
@@ -160,6 +153,10 @@ export interface AccountSummary {
     image: string | null;
     discordUsername: string | null;
     discordId: string | null;
+    /** Public ranking username chosen by the customer (optional). */
+    username: string | null;
+    /** Whether the customer appears with an anonymous codename in the ranking. */
+    rankingAnonymous: boolean;
     /** Whether a Discord identity is linked to the auth account. */
     discordLinked: boolean;
     /** Whether a Google identity is linked to the auth account. */

@@ -10,7 +10,7 @@ Migrations live in `drizzle/` and are applied with Drizzle Kit.
 
 | Table | Purpose |
 | --- | --- |
-| `public.users` | App profile linked 1:1 to `neon_auth.user.id` via `auth_user_id`; stores verified Discord username/ID. |
+| `public.users` | App profile linked 1:1 to `neon_auth.user.id` via `auth_user_id`; stores verified Discord username/ID plus public ranking `username` and `ranking_anonymous` preference. |
 | `public.orders` | Order, customer account link, payment method/status, GP subtotal, loyalty discount snapshot (`discount_bps`, `discount_gp`, `tier_key`), total, completion and private review token fields. |
 | `public.order_items` | Immutable item snapshots per order. |
 | `public.order_images` | Photo metadata; binaries remain in Vercel Blob. |
@@ -31,6 +31,25 @@ them manually and do not call `betterAuth()` in app code.
 - Default tiers seeded by the migration: Adventurer 0 GP / 0%, Veteran 250M /
   5%, Elite 1B / 10%, Master 3B / 15%, Legend 10B / 20%. Admins can edit name,
   threshold, discount, description and active state from `/admin`.
+
+### Public GP ranking
+
+`/ranking` is a public leaderboard of OSRS GP spent on **completed** orders:
+
+- Only accounts with `sum(total_gp) > 0` on completed orders appear. Guest
+  orders are not linked to an account and are excluded.
+- `users.username` is an optional public username chosen from `/account`
+  (3–20 characters, unique case-insensitively).
+- `users.ranking_anonymous` defaults to `true`. When enabled, the ranking shows a
+  stable, cute codename generated from the account UUID (for example
+  `Mochi Fox #4821`) instead of the username, email, Discord or RuneScape name.
+- `/account` shows a live preview of how the player appears on the ranking
+  (codename or public username), their current position, and makes it clear
+  that accounts with 0 GP are not shown.
+- `PATCH /api/account/profile` updates `username` and `rankingAnonymous` for
+  the signed-in account.
+- Migration `0006_add_ranking_profiles` adds the two columns and a
+  case-insensitive unique index on `username`.
 
 ### Account linking
 
@@ -149,14 +168,16 @@ Localhost is allowed for development.
 | Route | Auth | Purpose |
 | --- | --- | --- |
 | `/auth/sign-in` | Public | Branded Google/Discord sign-in page. |
-| `/account` | Signed-in (middleware) | Profile, tier progress, loyalty ladder, purchase history, review links. |
+| `/account` | Signed-in (middleware) | Profile, ranking username/privacy, tier progress, loyalty ladder, purchase history, review links. |
+| `/ranking` | Public | GP leaderboard of completed spend with anonymous codenames and usernames. |
 | `/api/account/me` | Optional/401 | Account summary used by checkout for tier preview and prefill. |
+| `/api/account/profile` | Signed-in | Update public ranking username and anonymous mode (`PATCH`). |
 | `/api/auth/*` | Public | Neon Auth handler. |
 | `/api/order` | Optional | Guest or signed-in checkout; creates a pending-payment order with server-side discount snapshot and best-effort Discord embed. |
 | `/api/orders/[id]/payment` | Public (guest order) / owner | Choose a payment method and generate instructions/link for a pending-payment order. |
-| `/api/orders/[id]/cancel` | Public (guest order) / owner | Cancel a pending-payment order (blocked once paid or completed). |
+| `/api/orders/[id]/cancel` | Public (guest order) / owner | Cancel a pending-payment order permanently (deletes the order, its items, photos and review; blocked once paid or completed). |
 | `/api/payments` | Public | Enabled payment methods (configured via env; see `docs/payments.md`). |
-| `/api/admin/orders/[id]/payment` | Admin | Mark an order as paid/unpaid (blocked for cancelled orders). |
+| `/api/admin/orders/[id]/payment` | Admin | Mark an order as paid/unpaid. |
 | `/api/admin/orders/[id]/complete` | Admin | Complete a paid order and generate its review link. |
 | `/api/admin/orders/[id]` | Admin | Delete an order permanently (cascades items, photos and review; removes Blob photos). |
 | `/api/review/[token]` | Private token | Submit review for completed order (published immediately; admin can hide/edit/delete). |
@@ -197,9 +218,14 @@ Then with `npm run dev`:
 - Checkout while signed in previews tier discount; `POST /api/order` applies it
   and links the order to the account.
 - Placing an order redirects to `/order/[id]` in pending-payment state, where
-  the customer can pay with any available method or cancel.
+  the customer can pay with any available method or cancel. Cancelling deletes
+  the order completely from the database (cascading items, photos and review)
+  and removes any stored photos.
 - Paid/completed orders cannot be cancelled; `/admin` requires marking an order
   paid before completing it.
 - Completing an order in `/admin` increases lifetime spend after refresh.
 - Admin can edit/hide/delete a review and edit tier values.
 - `/reviews` only shows approved reviews.
+- `/ranking` shows only accounts with completed GP spend; `/account` previews the
+  anonymous codename or public username and saves changes via
+  `PATCH /api/account/profile`.

@@ -46,7 +46,6 @@ export default function AccountOrderCard({
 }) {
   const state = getOrderState(order);
   const completed = state === "completed";
-  const cancelled = state === "cancelled";
   const pendingPayment = state === "pending_payment";
   const token = order.reviewToken || "";
   const tokenValid = Boolean(
@@ -75,20 +74,17 @@ export default function AccountOrderCard({
         ? paymentFiat
         : displayFiat;
   const { tasks: itemCount, hasPack } = countOrderTasks(order.items);
-  const paymentStateLabel = cancelled
-    ? "No payment required"
-    : order.paymentMethod && paymentMethodLabel
+  const paymentStateLabel =
+    order.paymentMethod && paymentMethodLabel
       ? order.paymentStatus === "paid" || completed
         ? "Payment received"
         : "Awaiting payment"
       : "No method chosen yet";
-  const badgeClass = cancelled
-    ? "cancelled"
-    : completed
-      ? "completed"
-      : state === "paid"
-        ? "paid"
-        : "pending";
+  const badgeClass = completed
+    ? "completed"
+    : state === "paid"
+      ? "paid"
+      : "pending";
 
   return (
     <article className={`account-order-card state-${state}`}>
@@ -127,7 +123,7 @@ export default function AccountOrderCard({
             {formatGP(order.totalGP)}
             <span className="account-order-total-unit">GP</span>
           </span>
-          {shownFiat && !cancelled && (
+          {shownFiat && (
             <GpConversion
               totalGP={order.totalGP}
               currency={shownFiat}
@@ -163,11 +159,7 @@ export default function AccountOrderCard({
         <div className="account-order-payment-card">
           <span className="account-order-payment-label">Payment</span>
           <div className="account-order-payment-value">
-            {cancelled ? (
-              <span className="account-order-payment-empty">
-                No payment was required for this order.
-              </span>
-            ) : order.paymentMethod && paymentMethodLabel ? (
+            {order.paymentMethod && paymentMethodLabel ? (
               <>
                 <span className="account-order-payment-icon">
                   <PaymentMethodIcon method={order.paymentMethod} size="xs" />
@@ -212,12 +204,6 @@ export default function AccountOrderCard({
           <p className="account-order-note">
             Payment received — we&apos;ll get started on your order. Paid
             orders can&apos;t be cancelled.
-          </p>
-        )}
-
-        {cancelled && (
-          <p className="account-order-note">
-            This order was cancelled. No payment is required.
           </p>
         )}
 

@@ -31,6 +31,10 @@ export const users = pgTable(
       withTimezone: true,
       mode: "date",
     }),
+    /** Public ranking username chosen by the customer (optional). */
+    username: text("username"),
+    /** When true, the ranking shows a generated codename instead of username. */
+    rankingAnonymous: boolean("ranking_anonymous").notNull().default(true),
     createdAt: timestamp("created_at", { withTimezone: true, mode: "date" })
       .notNull()
       .defaultNow(),

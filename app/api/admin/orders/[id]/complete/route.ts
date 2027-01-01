@@ -26,12 +26,6 @@ export async function POST(
   if (!existing) {
     return NextResponse.json({ ok: false, error: "Order not found." }, { status: 404 });
   }
-  if (existing.status === "cancelled") {
-    return NextResponse.json(
-      { ok: false, error: "Cancelled orders can't be completed." },
-      { status: 409 }
-    );
-  }
   if (existing.status !== "completed" && existing.paymentStatus !== "paid") {
     return NextResponse.json(
       { ok: false, error: "Mark the order as paid before completing it." },
