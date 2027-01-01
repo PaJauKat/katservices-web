@@ -77,10 +77,6 @@ export default async function RankingPage() {
       </Link>
 
       <div className="ranking-simple-head">
-        <div className="ranking-hero-badge">
-          <span aria-hidden="true">🏆</span>
-          <span>GP RANKING</span>
-        </div>
         <h1 className="ranking-simple-title">
           Top 10 <span className="highlight-red">GP legends</span>
         </h1>
