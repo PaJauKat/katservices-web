@@ -64,6 +64,13 @@
       "when": 1798785234925,
       "tag": "0008_update_loyalty_tier_theme",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1798785998118,
+      "tag": "0009_tune_mithril_runite_colors",
+      "breakpoints": true
     }
   ]
 }
