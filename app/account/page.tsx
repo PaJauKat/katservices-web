@@ -5,7 +5,6 @@ import AccountOrderCard from "@/components/AccountOrderCard";
 import AccountSignOut from "@/components/AccountSignOut";
 import AccountDiscordSync from "@/components/AccountDiscordSync";
 import AccountLinkProvider from "@/components/AccountLinkProvider";
-import AccountRankingSettings from "@/components/AccountRankingSettings";
 import AccountUsernameEditor from "@/components/AccountUsernameEditor";
 import TierShowcase from "@/components/TierShowcase";
 import { STORE } from "@/lib/config";
@@ -138,6 +137,7 @@ export default async function AccountPage({
             <AccountUsernameEditor
               initialUsername={userRow.username ?? ""}
               displayName={displayName}
+              initialAnonymous={userRow.rankingAnonymous}
             />
             {user.email && (
               <p className="account-profile-email">{user.email}</p>
@@ -217,13 +217,6 @@ export default async function AccountPage({
           </p>
         )}
       </section>
-
-      <AccountRankingSettings
-        username={userRow.username ?? ""}
-        initialAnonymous={userRow.rankingAnonymous}
-        hiddenFromRanking={userRow.rankingHidden}
-        fallbackName={userRow.name || userRow.discordUsername || "Player"}
-      />
 
       <TierShowcase tier={tier} tiers={tiers} />
 
