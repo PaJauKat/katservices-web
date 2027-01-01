@@ -34,7 +34,8 @@ them manually and do not call `betterAuth()` in app code.
 
 ### Public GP ranking
 
-`/ranking` is a public leaderboard of OSRS GP spent on **completed** orders:
+`/ranking` is a public leaderboard of the **top 10** players by OSRS GP
+spent on **completed** orders:
 
 - Only accounts with `sum(total_gp) > 0` on completed orders appear. Guest
   orders are not linked to an account and are excluded.

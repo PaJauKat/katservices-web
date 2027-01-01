@@ -19,8 +19,10 @@ export const dynamic = "force-dynamic";
 export const metadata: Metadata = {
   title: `GP Ranking | ${STORE.name}`,
   description:
-    "Public leaderboard of OSRS GP spent on completed KatServices orders. Anonymous players are shown with private codenames.",
+    "Top 10 leaderboard of OSRS GP spent on completed KatServices orders. Anonymous players are shown with private codenames.",
 };
+
+const TOP_LIMIT = 10;
 
 function withAlpha(hex: string, alpha: string): string {
   return /^#[0-9a-fA-F]{6}$/.test(hex) ? `${hex}${alpha}` : hex;
@@ -64,10 +66,9 @@ export default async function RankingPage() {
       : Promise.resolve(null),
   ]);
 
-  const { entries, totalGP, rankedPlayers } = ranking;
-  const topThree = entries.slice(0, 3);
-  const rest = entries.slice(3);
-  const topPlayer = entries[0] ?? null;
+  const topTen = ranking.entries.slice(0, TOP_LIMIT);
+  const topThree = topTen.slice(0, 3);
+  const rest = topTen.slice(3);
 
   return (
     <div className="ranking-page">
@@ -75,105 +76,17 @@ export default async function RankingPage() {
         <span>←</span> Back to store
       </Link>
 
-      <section className="ranking-hero">
-        <div className="ranking-hero-glow" aria-hidden="true" />
-        <div className="ranking-hero-content">
-          <div className="ranking-hero-badge">
-            <span aria-hidden="true">🏆</span>
-            <span>GP RANKING</span>
-          </div>
-          <h1 className="ranking-hero-title">
-            Top <span className="highlight-red">GP spenders</span>
-          </h1>
-          <p className="ranking-hero-sub">
-            Players ranked by OSRS GP spent on completed {STORE.name} orders.
-            Cute anonymous codenames keep private players private — accounts
-            with 0 GP spent are never shown.
-          </p>
-
-          <div className="ranking-hero-stats">
-            <div className="ranking-hero-stat">
-              <span className="ranking-hero-stat-value gold">
-                {formatGP(totalGP)}
-              </span>
-              <span className="ranking-hero-stat-label">GP spent overall</span>
-            </div>
-            <div className="ranking-hero-stat">
-              <span className="ranking-hero-stat-value">
-                {rankedPlayers}
-              </span>
-              <span className="ranking-hero-stat-label">
-                Ranked {rankedPlayers === 1 ? "player" : "players"}
-              </span>
-            </div>
-            <div className="ranking-hero-stat">
-              <span className="ranking-hero-stat-value">
-                {topPlayer ? formatGP(topPlayer.totalGP) : "0"}
-              </span>
-              <span className="ranking-hero-stat-label">
-                Top spender{topPlayer ? ` · #1` : ""}
-              </span>
-            </div>
-          </div>
+      <div className="ranking-simple-head">
+        <div className="ranking-hero-badge">
+          <span aria-hidden="true">🏆</span>
+          <span>GP RANKING</span>
         </div>
-
-        <div className="ranking-hero-art" aria-hidden="true">
-          <span className="ranking-sparkle sparkle-1">✦</span>
-          <span className="ranking-sparkle sparkle-2">♡</span>
-          <span className="ranking-sparkle sparkle-3">✦</span>
-          <div className="ranking-hero-frame">
-            <Image
-              src="/images/tiers/legend.webp"
-              alt=""
-              width={300}
-              height={300}
-              className="ranking-hero-mascot"
-              priority
-            />
-          </div>
-        </div>
-      </section>
-
-      <div className="ranking-info-grid">
-        <div className="ranking-info-card">
-          <span className="ranking-info-icon" aria-hidden="true">
-            ✅
-          </span>
-          <div>
-            <h3>Completed orders count</h3>
-            <p>
-              Your total grows with every completed order. Pending or
-              unpaid orders are not included.
-            </p>
-          </div>
-        </div>
-        <div className="ranking-info-card">
-          <span className="ranking-info-icon" aria-hidden="true">
-            🫧
-          </span>
-          <div>
-            <h3>0 GP stays private</h3>
-            <p>
-              Players without completed GP spend do not appear on the
-              leaderboard at all.
-            </p>
-          </div>
-        </div>
-        <div className="ranking-info-card">
-          <span className="ranking-info-icon" aria-hidden="true">
-            🎭
-          </span>
-          <div>
-            <h3>You choose your name</h3>
-            <p>
-              Show your username or stay anonymous with a random codename,
-              right from your account.
-            </p>
-          </div>
-        </div>
+        <h1 className="ranking-simple-title">
+          Top 10 <span className="highlight-red">GP legends</span>
+        </h1>
       </div>
 
-      {entries.length === 0 ? (
+      {topTen.length === 0 ? (
         <div className="ranking-empty">
           <Image
             src="/images/tiers/adventurer.webp"
@@ -200,18 +113,6 @@ export default async function RankingPage() {
       ) : (
         <>
           <section className="ranking-podium-section" aria-label="Top players">
-            <div className="ranking-section-head">
-              <div>
-                <span className="account-card-kicker">HALL OF KATS</span>
-                <h2 className="ranking-section-title">
-                  Top <span className="highlight-red">GP legends</span>
-                </h2>
-              </div>
-              <p className="ranking-section-sub">
-                Lifetime GP spent on completed orders
-              </p>
-            </div>
-
             <div className="ranking-podium">
               {topThree.map((entry, index) => {
                 const isMe = viewerId === entry.userId;
@@ -242,7 +143,7 @@ export default async function RankingPage() {
                     </span>
                     <EntryAvatar entry={entry} className="ranking-podium-avatar" />
                     <div className="ranking-podium-name-row">
-                      <h3
+                      <h2
                         className="ranking-podium-name"
                         title={
                           entry.anonymous
@@ -251,7 +152,7 @@ export default async function RankingPage() {
                         }
                       >
                         {entry.displayName}
-                      </h3>
+                      </h2>
                       {entry.anonymous && (
                         <span
                           className="ranking-anon-mark"
@@ -288,19 +189,10 @@ export default async function RankingPage() {
           </section>
 
           {rest.length > 0 && (
-            <section className="ranking-list-section" aria-label="Full ranking">
-              <div className="ranking-section-head">
-                <div>
-                  <span className="account-card-kicker">LEADERBOARD</span>
-                  <h2 className="ranking-section-title">
-                    More <span className="highlight-red">GP legends</span>
-                  </h2>
-                </div>
-                <p className="ranking-section-sub">
-                  {rankedPlayers} ranked {rankedPlayers === 1 ? "player" : "players"} in total
-                </p>
-              </div>
-
+            <section
+              className="ranking-list-section"
+              aria-label="Top 10 leaderboard"
+            >
               <div className="ranking-table-card">
                 <div className="ranking-table-head" aria-hidden="true">
                   <span>Rank</span>
@@ -355,8 +247,7 @@ export default async function RankingPage() {
                           className="ranking-row-gp ranking-table-gp-col"
                           title={formatGPExact(entry.totalGP)}
                         >
-                          {formatGP(entry.totalGP)}{" "}
-                          <small>GP</small>
+                          {formatGP(entry.totalGP)} <small>GP</small>
                         </span>
                       </article>
                     );
