@@ -179,6 +179,7 @@ export async function listPublicRanking(): Promise<PublicRanking> {
       orders,
       and(eq(orders.userId, users.id), eq(orders.status, "completed"))
     )
+    .where(eq(users.rankingHidden, false))
     .groupBy(users.id, users.username, users.rankingAnonymous)
     .having(sql`sum(${orders.totalGp}) > 0`)
     .orderBy(desc(sql`sum(${orders.totalGp})`), asc(users.id));
@@ -228,30 +229,37 @@ export async function listPublicRanking(): Promise<PublicRanking> {
  * the account has no completed spend (and is therefore not listed yet).
  */
 export async function getRankingProgress(
+  userId: string,
   lifetimeGP: number
 ): Promise<RankingProgress | null> {
   if (!Number.isFinite(lifetimeGP) || lifetimeGP <= 0) return null;
   const db = getDb();
   const result = await db.execute(sql`
-    select
-      count(*)::int as "totalRanked",
-      count(*) filter (where ranked.total > ${lifetimeGP})::int as ahead
-    from (
+    with ranked as (
       select ${orders.userId} as user_id, sum(${orders.totalGp}) as total
       from ${orders}
-      where ${orders.status} = 'completed' and ${orders.userId} is not null
+      where ${orders.status} = 'completed'
+        and ${orders.userId} is not null
+        and ${orders.userId} in (
+          select ${users.id} from ${users} where ${users.rankingHidden} = false
+        )
       group by ${orders.userId}
       having sum(${orders.totalGp}) > 0
-    ) ranked
+    )
+    select
+      (select count(*)::int from ranked) as "totalRanked",
+      (select count(*)::int from ranked where total > ${lifetimeGP}) as ahead,
+      exists(select 1 from ranked where user_id = ${userId}) as listed
   `);
   const rows = (
     result as unknown as {
-      rows?: { totalRanked?: number; ahead?: number }[];
+      rows?: { totalRanked?: number; ahead?: number; listed?: boolean }[];
     }
   ).rows;
   const row = rows?.[0];
-  const totalRanked = Number(row?.totalRanked ?? 0);
-  const ahead = Number(row?.ahead ?? 0);
+  if (!row?.listed) return null;
+  const totalRanked = Number(row.totalRanked ?? 0);
+  const ahead = Number(row.ahead ?? 0);
   if (totalRanked === 0) return null;
   return { rank: ahead + 1, totalRanked };
 }

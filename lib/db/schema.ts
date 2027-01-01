@@ -35,6 +35,8 @@ export const users = pgTable(
     username: text("username"),
     /** When true, the ranking shows a generated codename instead of username. */
     rankingAnonymous: boolean("ranking_anonymous").notNull().default(true),
+    /** When true, the account is completely excluded from the public ranking. */
+    rankingHidden: boolean("ranking_hidden").notNull().default(false),
     createdAt: timestamp("created_at", { withTimezone: true, mode: "date" })
       .notNull()
       .defaultNow(),

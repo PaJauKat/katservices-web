@@ -9,6 +9,7 @@ import { formatGP } from "@/lib/review-types";
 interface AccountRankingSettingsProps {
   initialUsername: string;
   initialAnonymous: boolean;
+  hiddenFromRanking: boolean;
   alias: string;
   lifetimeGP: number;
   rankingProgress: { rank: number; totalRanked: number } | null;
@@ -26,6 +27,7 @@ interface ProfileResponse {
 export default function AccountRankingSettings({
   initialUsername,
   initialAnonymous,
+  hiddenFromRanking,
   alias,
   lifetimeGP,
   rankingProgress,
@@ -48,6 +50,21 @@ export default function AccountRankingSettings({
   const dirty =
     username.trim() !== savedUsername.trim() || anonymous !== savedAnonymous;
   const hasSpend = lifetimeGP > 0;
+  const previewAvatarClass = hiddenFromRanking
+    ? "hidden"
+    : showUsername
+      ? "public"
+      : "anonymous";
+  const previewBadgeClass = hiddenFromRanking
+    ? "hidden"
+    : showUsername
+      ? "public"
+      : "anonymous";
+  const previewBadgeLabel = hiddenFromRanking
+    ? "Hidden from ranking"
+    : showUsername
+      ? "Public username"
+      : "Anonymous codename";
 
   const save = async (event: FormEvent) => {
     event.preventDefault();
@@ -245,25 +262,21 @@ export default function AccountRankingSettings({
           <div className="ranking-preview-card">
             <div className="ranking-preview-top">
               <div
-                className={`ranking-preview-avatar${
-                  showUsername ? " public" : " anonymous"
-                }`}
+                className={`ranking-preview-avatar ${previewAvatarClass}`}
                 aria-hidden="true"
               >
-                {showUsername
-                  ? previewUsername.slice(0, 1).toUpperCase() || "?"
-                  : "🎭"}
+                {hiddenFromRanking
+                  ? "🙈"
+                  : showUsername
+                    ? previewUsername.slice(0, 1).toUpperCase() || "?"
+                    : "🎭"}
               </div>
               <div className="ranking-preview-id">
                 <span className="ranking-preview-name">{previewName}</span>
                 <span
-                  className={`ranking-preview-badge${
-                    showUsername ? " public" : " anonymous"
-                  }`}
+                  className={`ranking-preview-badge ${previewBadgeClass}`}
                 >
-                  {showUsername
-                    ? "Public username"
-                    : "Anonymous codename"}
+                  {previewBadgeLabel}
                 </span>
               </div>
             </div>
@@ -278,14 +291,21 @@ export default function AccountRankingSettings({
               <div>
                 <span className="ranking-preview-stat-label">Rank</span>
                 <span className="ranking-preview-stat-value">
-                  {rankingProgress
-                    ? `#${rankingProgress.rank}`
-                    : "Not ranked yet"}
+                  {hiddenFromRanking
+                    ? "Hidden"
+                    : rankingProgress
+                      ? `#${rankingProgress.rank}`
+                      : "Not ranked yet"}
                 </span>
               </div>
             </div>
 
-            {rankingProgress ? (
+            {hiddenFromRanking ? (
+              <p className="ranking-preview-note">
+                Your profile is hidden from the public ranking. Other players
+                cannot see your name or GP total.
+              </p>
+            ) : rankingProgress ? (
               <p className="ranking-preview-note">
                 {showUsername
                   ? "This is exactly how other players see you on the ranking."

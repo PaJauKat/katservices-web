@@ -49,8 +49,11 @@ spent on **completed** orders:
   that accounts with 0 GP are not shown.
 - `PATCH /api/account/profile` updates `username` and `rankingAnonymous` for
   the signed-in account.
-- Migration `0006_add_ranking_profiles` adds the two columns and a
-  case-insensitive unique index on `username`.
+- `users.ranking_hidden` (migration `0007_add_ranking_hidden`) removes an account
+  completely from the public ranking and from its rank count; hidden accounts
+  still keep their orders and loyalty tier.
+- Migration `0006_add_ranking_profiles` adds the username/anonymous columns and
+  a case-insensitive unique index on `username`.
 
 ### Account linking
 

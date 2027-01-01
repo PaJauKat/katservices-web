@@ -157,6 +157,8 @@ export interface AccountSummary {
     username: string | null;
     /** Whether the customer appears with an anonymous codename in the ranking. */
     rankingAnonymous: boolean;
+    /** Whether the customer is completely hidden from the public ranking. */
+    rankingHidden: boolean;
     /** Whether a Discord identity is linked to the auth account. */
     discordLinked: boolean;
     /** Whether a Google identity is linked to the auth account. */

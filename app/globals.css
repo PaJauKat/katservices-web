@@ -8232,6 +8232,9 @@ button {
 .ranking-preview-avatar.anonymous {
 	background: linear-gradient(135deg, #6d4aa8, #3b2a68);
 }
+.ranking-preview-avatar.hidden {
+	background: linear-gradient(135deg, #4b5563, #27303f);
+}
 .ranking-preview-id {
 	display: flex;
 	flex-direction: column;
@@ -8267,6 +8270,11 @@ button {
 	color: #ff9ab1;
 	border-color: rgba(255, 42, 85, 0.35);
 	background: rgba(255, 42, 85, 0.1);
+}
+.ranking-preview-badge.hidden {
+	color: #cbd5e1;
+	border-color: rgba(148, 163, 184, 0.35);
+	background: rgba(148, 163, 184, 0.12);
 }
 .ranking-preview-stats {
 	display: grid;

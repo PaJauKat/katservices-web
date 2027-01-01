@@ -50,6 +50,13 @@
       "when": 1798765200000,
       "tag": "0006_add_ranking_profiles",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1798768800000,
+      "tag": "0007_add_ranking_hidden",
+      "breakpoints": true
     }
   ]
 }

@@ -279,6 +279,7 @@ export function userRowToAccountUser(
     discordId: row.discordId,
     username: row.username,
     rankingAnonymous: row.rankingAnonymous,
+    rankingHidden: row.rankingHidden,
     discordLinked:
       providers.has("discord") || Boolean(row.discordId || row.discordUsername),
     googleLinked: providers.has("google"),

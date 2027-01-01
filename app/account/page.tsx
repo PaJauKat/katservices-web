@@ -93,7 +93,7 @@ export default async function AccountPage({
   const { account, userRow } = await getAccountSummary(sessionUser);
   const [orders, rankingProgress] = await Promise.all([
     listUserOrders(userRow.id),
-    getRankingProgress(account.tier.lifetimeGP),
+    getRankingProgress(userRow.id, account.tier.lifetimeGP),
   ]);
   const { user, tier, tiers } = account;
   const rankingAlias = getRankingAlias(userRow.id);
@@ -222,6 +222,7 @@ export default async function AccountPage({
       <AccountRankingSettings
         initialUsername={userRow.username ?? ""}
         initialAnonymous={userRow.rankingAnonymous}
+        hiddenFromRanking={userRow.rankingHidden}
         alias={rankingAlias}
         lifetimeGP={tier.lifetimeGP}
         rankingProgress={rankingProgress}
