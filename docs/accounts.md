@@ -41,12 +41,13 @@ spent on **completed** orders:
   orders are not linked to an account and are excluded.
 - `users.username` is an optional public username chosen from `/account`
   (3–20 characters, unique case-insensitively).
-- `users.ranking_anonymous` defaults to `true`. When enabled, the ranking shows a
-  stable, cute codename generated from the account UUID (for example
-  `Mochi Fox #4821`) instead of the username, email, Discord or RuneScape name.
+- `users.ranking_anonymous` defaults to `true`. When enabled, the ranking masks
+  the username (or account name if no username is set): it keeps only the first
+  letter and replaces the rest with asterisks, for example `KatPlayer` becomes
+  `K********`. Email, Discord and RuneScape names are not displayed.
 - `/account` shows a live preview of how the player appears on the ranking
-  (codename or public username), their current position, and makes it clear
-  that accounts with 0 GP are not shown.
+  (masked username or public username), their current position, and makes it
+  clear that accounts with 0 GP are not shown.
 - `PATCH /api/account/profile` updates `username` and `rankingAnonymous` for
   the signed-in account.
 - `users.ranking_hidden` (migration `0007_add_ranking_hidden`) removes an account
@@ -173,7 +174,7 @@ Localhost is allowed for development.
 | --- | --- | --- |
 | `/auth/sign-in` | Public | Branded Google/Discord sign-in page. |
 | `/account` | Signed-in (middleware) | Profile, ranking username/privacy, tier progress, loyalty ladder, purchase history, review links. |
-| `/ranking` | Public | GP leaderboard of completed spend with anonymous codenames and usernames. |
+| `/ranking` | Public | GP leaderboard of completed spend with masked anonymous usernames and public usernames. |
 | `/api/account/me` | Optional/401 | Account summary used by checkout for tier preview and prefill. |
 | `/api/account/profile` | Signed-in | Update public ranking username and anonymous mode (`PATCH`). |
 | `/api/auth/*` | Public | Neon Auth handler. |
@@ -231,5 +232,5 @@ Then with `npm run dev`:
 - Admin can edit/hide/delete a review and edit tier values.
 - `/reviews` only shows approved reviews.
 - `/ranking` shows only accounts with completed GP spend; `/account` previews the
-  anonymous codename or public username and saves changes via
+  masked anonymous username or public username and saves changes via
   `PATCH /api/account/profile`.

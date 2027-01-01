@@ -19,7 +19,7 @@ export const dynamic = "force-dynamic";
 export const metadata: Metadata = {
   title: `GP Ranking | ${STORE.name}`,
   description:
-    "Top 10 leaderboard of OSRS GP spent on completed KatServices orders. Anonymous players are shown with private codenames.",
+    "Top 10 leaderboard of OSRS GP spent on completed KatServices orders. Anonymous players are shown with only the first letter of their username and asterisks.",
 };
 
 const TOP_LIMIT = 10;
@@ -143,21 +143,12 @@ export default async function RankingPage() {
                         className="ranking-podium-name"
                         title={
                           entry.anonymous
-                            ? "Private anonymous codename"
+                            ? "Anonymous username (hidden with asterisks)"
                             : entry.displayName
                         }
                       >
                         {entry.displayName}
                       </h2>
-                      {entry.anonymous && (
-                        <span
-                          className="ranking-anon-mark"
-                          title="Anonymous codename — hides the player's identity"
-                          aria-label="Anonymous codename"
-                        >
-                          🎭
-                        </span>
-                      )}
                     </div>
                     <span
                       className="ranking-tier-badge"
@@ -214,15 +205,6 @@ export default async function RankingPage() {
                           <div className="ranking-row-player-text">
                             <span className="ranking-row-name">
                               {entry.displayName}
-                              {entry.anonymous && (
-                                <span
-                                  className="ranking-anon-mark"
-                                  title="Anonymous codename — hides the player's identity"
-                                  aria-label="Anonymous codename"
-                                >
-                                  🎭
-                                </span>
-                              )}
                             </span>
                             <span className="ranking-row-mobile-meta">
                               {entry.ordersCount}{" "}
@@ -259,11 +241,11 @@ export default async function RankingPage() {
         <div>
           <span className="account-card-kicker">YOUR TURN</span>
           <h2 className="ranking-cta-title">
-            Want to appear as a cute codename?
+            Want to stay anonymous on the ranking?
           </h2>
           <p className="ranking-cta-sub">
-            Open your account to pick a public username or stay anonymous with
-            a random codename. It&apos;s easy to change whenever you want.
+            Open your account to show your username or hide it with asterisks
+            (like K********). It&apos;s easy to change whenever you want.
           </p>
         </div>
         <Link href="/account" className="btn btn-primary">

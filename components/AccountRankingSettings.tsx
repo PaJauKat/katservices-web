@@ -4,13 +4,14 @@ import { useMemo, useState, type FormEvent } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { maskRankingName } from "@/lib/ranking-name";
 import { formatGP } from "@/lib/review-types";
 
 interface AccountRankingSettingsProps {
   initialUsername: string;
   initialAnonymous: boolean;
   hiddenFromRanking: boolean;
-  alias: string;
+  fallbackName: string;
   lifetimeGP: number;
   rankingProgress: { rank: number; totalRanked: number } | null;
 }
@@ -19,8 +20,6 @@ interface ProfileResponse {
   ok?: boolean;
   username?: string | null;
   rankingAnonymous?: boolean;
-  rankingAlias?: string;
-  rankingName?: string;
   error?: string;
 }
 
@@ -28,7 +27,7 @@ export default function AccountRankingSettings({
   initialUsername,
   initialAnonymous,
   hiddenFromRanking,
-  alias,
+  fallbackName,
   lifetimeGP,
   rankingProgress,
 }: AccountRankingSettingsProps) {
@@ -46,7 +45,10 @@ export default function AccountRankingSettings({
     [username]
   );
   const showUsername = !anonymous && previewUsername.length > 0;
-  const previewName = showUsername ? previewUsername : alias;
+  const maskedUsername = maskRankingName(
+    previewUsername || fallbackName || "Player"
+  );
+  const previewName = showUsername ? previewUsername : maskedUsername;
   const dirty =
     username.trim() !== savedUsername.trim() || anonymous !== savedAnonymous;
   const hasSpend = lifetimeGP > 0;
@@ -64,7 +66,7 @@ export default function AccountRankingSettings({
     ? "Hidden from ranking"
     : showUsername
       ? "Public username"
-      : "Anonymous codename";
+      : "Anonymous · masked name";
 
   const save = async (event: FormEvent) => {
     event.preventDefault();
@@ -191,9 +193,10 @@ export default function AccountRankingSettings({
                     </span>
                   </span>
                   <span className="ranking-privacy-desc">
-                    You appear as a cute random codename like{" "}
-                    <strong>{alias}</strong>. Nobody can link it to your
-                    Discord, RuneScape name or account.
+                    You appear as <strong>{maskedUsername}</strong>. Only the
+                    first letter of your username is shown; the rest is hidden
+                    with asterisks. Your email, Discord and RuneScape name stay
+                    private.
                   </span>
                 </span>
               </label>
@@ -309,7 +312,7 @@ export default function AccountRankingSettings({
               <p className="ranking-preview-note">
                 {showUsername
                   ? "This is exactly how other players see you on the ranking."
-                  : "Only you can see that this codename is yours. It stays the same, so you can still follow your progress on the ranking."}
+                  : "Only the first letter of your username is shown, followed by asterisks. This is exactly how other players see you on the ranking."}
                 {rankingProgress.totalRanked > 1 && (
                   <>
                     {" "}
@@ -326,9 +329,9 @@ export default function AccountRankingSettings({
             )}
           </div>
           <p className="ranking-preview-tip">
-            💡 Tip: the codename is random and not tied to your Discord or
-            RuneScape name. You can switch between anonymous and public at any
-            time.
+            💡 Tip: in anonymous mode only the first letter of your username is
+            shown, followed by asterisks. You can switch between anonymous and
+            public anytime.
           </p>
         </div>
       </div>

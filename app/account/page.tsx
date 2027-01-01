@@ -9,7 +9,7 @@ import AccountRankingSettings from "@/components/AccountRankingSettings";
 import TierShowcase from "@/components/TierShowcase";
 import { STORE } from "@/lib/config";
 import { getSessionUser } from "@/lib/auth/session";
-import { getRankingAlias, getRankingProgress } from "@/lib/ranking";
+import { getRankingProgress } from "@/lib/ranking";
 import { listUserOrders } from "@/lib/reviews";
 import { getAccountSummary } from "@/lib/users";
 import { formatGP } from "@/lib/review-types";
@@ -96,7 +96,6 @@ export default async function AccountPage({
     getRankingProgress(userRow.id, account.tier.lifetimeGP),
   ]);
   const { user, tier, tiers } = account;
-  const rankingAlias = getRankingAlias(userRow.id);
 
   const displayName = user.name || user.email?.split("@")[0] || "Player";
   const firstName = displayName.split(/\s+/)[0];
@@ -223,7 +222,7 @@ export default async function AccountPage({
         initialUsername={userRow.username ?? ""}
         initialAnonymous={userRow.rankingAnonymous}
         hiddenFromRanking={userRow.rankingHidden}
-        alias={rankingAlias}
+        fallbackName={userRow.name || userRow.discordUsername || "Player"}
         lifetimeGP={tier.lifetimeGP}
         rankingProgress={rankingProgress}
       />

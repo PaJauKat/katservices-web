@@ -155,7 +155,7 @@ export interface AccountSummary {
     discordId: string | null;
     /** Public ranking username chosen by the customer (optional). */
     username: string | null;
-    /** Whether the customer appears with an anonymous codename in the ranking. */
+    /** Whether the customer appears with an anonymous masked username in the ranking. */
     rankingAnonymous: boolean;
     /** Whether the customer is completely hidden from the public ranking. */
     rankingHidden: boolean;

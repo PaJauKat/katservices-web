@@ -7747,13 +7747,7 @@ button {
 	overflow-wrap: anywhere;
 }
 .ranking-podium-card.podium-1 .ranking-podium-name { font-size: 1.12rem; }
-.ranking-anon-mark {
-	display: inline-flex;
-	flex-shrink: 0;
-	font-size: 0.78rem;
-	opacity: 0.82;
-	margin-left: 5px;
-}
+
 .ranking-tier-badge {
 	display: inline-flex;
 	align-items: center;

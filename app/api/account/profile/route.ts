@@ -60,8 +60,6 @@ export async function PATCH(req: Request) {
         ok: true,
         username: result.username,
         rankingAnonymous: result.rankingAnonymous,
-        rankingAlias: result.rankingAlias,
-        rankingName: result.rankingName,
       },
       { headers: { "Cache-Control": "no-store" } }
     );

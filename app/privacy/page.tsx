@@ -59,8 +59,9 @@ export default function PrivacyPage() {
               <strong>Public ranking profile.</strong> If you have completed
               orders, your total OSRS GP spent may appear on our public ranking
               page. You can choose a public username in your account or stay
-              anonymous with a randomly generated codename; your email, Discord
-              username and RuneScape name are never displayed on the ranking.
+              anonymous with only the first letter of your username shown and
+              the rest hidden with asterisks; your email, Discord username and
+              RuneScape name are never displayed on the ranking.
             </li>
             <li>
               <strong>Technical data.</strong> Like most websites, our hosting
@@ -80,7 +81,7 @@ export default function PrivacyPage() {
             <li>To display approved reviews on our public reviews page.</li>
             <li>
               To display the public GP ranking, using your chosen username or
-              anonymous codename.
+              masked anonymous username.
             </li>
             <li>To prevent fraud, abuse and unauthorized access, and to comply with applicable law.</li>
           </ul>

@@ -33,7 +33,7 @@ export const users = pgTable(
     }),
     /** Public ranking username chosen by the customer (optional). */
     username: text("username"),
-    /** When true, the ranking shows a generated codename instead of username. */
+    /** When true, the ranking shows a masked username (first letter + asterisks). */
     rankingAnonymous: boolean("ranking_anonymous").notNull().default(true),
     /** When true, the account is completely excluded from the public ranking. */
     rankingHidden: boolean("ranking_hidden").notNull().default(false),

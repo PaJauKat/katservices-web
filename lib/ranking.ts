@@ -1,8 +1,8 @@
-import { createHash } from "node:crypto";
 import { and, asc, desc, eq, ne, sql } from "drizzle-orm";
 import { getDb } from "@/lib/db";
 import { orders, users } from "@/lib/db/schema";
 import { getTiers, resolveTier } from "@/lib/loyalty";
+import { resolveRankingDisplayName } from "@/lib/ranking-name";
 import type { LoyaltyTier } from "@/lib/review-types";
 
 export interface PublicRankingEntry {
@@ -29,60 +29,6 @@ export interface RankingProgress {
 export const RANKING_USERNAME_MIN = 3;
 export const RANKING_USERNAME_MAX = 20;
 
-const ALIAS_ADJECTIVES = [
-  "Mochi",
-  "Cloud",
-  "Starry",
-  "Sakura",
-  "Honey",
-  "Peach",
-  "Velvet",
-  "Lunar",
-  "Sunny",
-  "Sugar",
-  "Magical",
-  "Sleepy",
-  "Lucky",
-  "Cocoa",
-  "Cosmic",
-  "Pastel",
-  "Sparkly",
-  "Fluffy",
-  "Boba",
-  "Minty",
-  "Berry",
-  "Dreamy",
-  "Cozy",
-  "Shiny",
-] as const;
-
-const ALIAS_ANIMALS = [
-  "Kitten",
-  "Fox",
-  "Bunny",
-  "Panda",
-  "Shiba",
-  "Owl",
-  "Dragon",
-  "Axolotl",
-  "Penguin",
-  "Raccoon",
-  "Hamster",
-  "Phoenix",
-  "Tanuki",
-  "Koala",
-  "Seal",
-  "Corgi",
-  "Squirrel",
-  "Fawn",
-  "Moth",
-  "Otter",
-  "Duckling",
-  "Ferret",
-  "Chinchilla",
-  "Red Panda",
-] as const;
-
 const RESERVED_USERNAMES = new Set([
   "admin",
   "administrator",
@@ -98,30 +44,6 @@ const RESERVED_USERNAMES = new Set([
   "owner",
   "staff",
 ]);
-
-/**
- * Stable, cute codename derived from the account UUID. It never reveals the
- * user's email, Discord name or RuneScape name, and stays the same across
- * ranking updates so anonymous players can still follow their position.
- */
-export function getRankingAlias(userId: string): string {
-  const digest = createHash("sha256").update(`kat-ranking:${userId}`).digest();
-  const adjective = ALIAS_ADJECTIVES[digest[0]! % ALIAS_ADJECTIVES.length]!;
-  const animal = ALIAS_ANIMALS[digest[1]! % ALIAS_ANIMALS.length]!;
-  const code = (digest.readUInt32BE(2) % 9000) + 1000;
-  return `${adjective} ${animal} #${code}`;
-}
-
-export function resolveRankingName(input: {
-  userId: string;
-  username: string | null;
-  rankingAnonymous: boolean;
-}): { displayName: string; anonymous: boolean } {
-  if (!input.rankingAnonymous && input.username) {
-    return { displayName: input.username, anonymous: false };
-  }
-  return { displayName: getRankingAlias(input.userId), anonymous: true };
-}
 
 export type UsernameValidation =
   | { ok: true; username: string | null }
@@ -170,6 +92,8 @@ export async function listPublicRanking(): Promise<PublicRanking> {
     .select({
       id: users.id,
       username: users.username,
+      name: users.name,
+      discordUsername: users.discordUsername,
       rankingAnonymous: users.rankingAnonymous,
       totalGp: sql<string>`coalesce(sum(${orders.totalGp}), 0)::text`,
       ordersCount: sql<string>`count(${orders.id})::text`,
@@ -180,7 +104,13 @@ export async function listPublicRanking(): Promise<PublicRanking> {
       and(eq(orders.userId, users.id), eq(orders.status, "completed"))
     )
     .where(eq(users.rankingHidden, false))
-    .groupBy(users.id, users.username, users.rankingAnonymous)
+    .groupBy(
+      users.id,
+      users.username,
+      users.name,
+      users.discordUsername,
+      users.rankingAnonymous
+    )
     .having(sql`sum(${orders.totalGp}) > 0`)
     .orderBy(desc(sql`sum(${orders.totalGp})`), asc(users.id));
 
@@ -200,10 +130,10 @@ export async function listPublicRanking(): Promise<PublicRanking> {
     previousRank = rank;
     platformTotal += totalGP;
 
-    const { displayName, anonymous } = resolveRankingName({
-      userId: row.id,
+    const { displayName, anonymous } = resolveRankingDisplayName({
       username: row.username,
       rankingAnonymous: row.rankingAnonymous,
+      fallbackName: row.name || row.discordUsername,
     });
 
     return {
@@ -286,8 +216,6 @@ export type UpdateRankingProfileResult =
       ok: true;
       username: string | null;
       rankingAnonymous: boolean;
-      rankingAlias: string;
-      rankingName: string;
     }
   | { ok: false; status: number; error: string };
 
@@ -376,18 +304,10 @@ export async function updateUserRankingProfile(
       return { ok: false, status: 404, error: "Account not found." };
     }
 
-    const rankingAlias = getRankingAlias(userId);
-    const { displayName } = resolveRankingName({
-      userId,
-      username: updated.username,
-      rankingAnonymous: updated.rankingAnonymous,
-    });
     return {
       ok: true,
       username: updated.username,
       rankingAnonymous: updated.rankingAnonymous,
-      rankingAlias,
-      rankingName: displayName,
     };
   } catch (err) {
     if ((err as { code?: string }).code === "23505") {
