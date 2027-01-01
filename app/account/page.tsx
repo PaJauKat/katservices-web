@@ -94,29 +94,12 @@ export default async function AccountPage({
   const { user, tier, tiers } = account;
 
   const displayName = user.name || user.email?.split("@")[0] || "Player";
-  const firstName = displayName.split(/\s+/)[0];
   const initial = displayName.slice(0, 1).toUpperCase();
   const completedOrders = orders.filter((o) => o.status === "completed").length;
 
   return (
     <div className="account-page">
       {user.discordLinked && !user.discordUsername && <AccountDiscordSync />}
-      <Link href="/" className="back-link">
-        <span>←</span> Back to store
-      </Link>
-
-      <div className="account-hero">
-        <div>
-          <div className="header-badge">ACCOUNT DASHBOARD</div>
-          <h1 className="account-title">
-            Welcome back, <span className="highlight-red">{firstName}</span>.
-          </h1>
-          <p className="account-sub">
-            Track your purchases, check your loyalty discounts and manage your
-            reviews.
-          </p>
-        </div>
-      </div>
 
       <section className="account-card account-profile-card">
         <div className="account-profile-top">
@@ -207,15 +190,6 @@ export default async function AccountPage({
             <span className="account-profile-value">{orders.length}</span>
           </div>
         </div>
-
-        {(!user.discordLinked || !user.googleLinked) && (
-          <p className="account-profile-hint">
-            Link the sign-in methods you use so Discord and Google open this
-            same account, orders and loyalty progress. Linking Discord also
-            verifies your username and automatically claims any past guest
-            orders placed with it.
-          </p>
-        )}
       </section>
 
       <TierShowcase tier={tier} tiers={tiers} />
